@@ -164,7 +164,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   );
 
   return (
-    <div className="relative mx-auto flex h-[calc(100dvh-8.5rem)] min-h-[460px] w-full max-w-6xl overflow-hidden rounded-2xl border border-slate-800 bg-[#101827] text-slate-100 shadow-2xl lg:h-[min(780px,calc(100dvh-7rem))]">
+    <div className="relative mx-auto flex h-[calc(100dvh-12rem)] min-h-[420px] w-full max-w-6xl overflow-hidden rounded-2xl border border-slate-800 bg-[#101827] text-slate-100 shadow-2xl lg:h-[min(780px,calc(100dvh-7rem))]">
       <aside className="hidden w-[260px] shrink-0 border-r border-slate-800 lg:block">{historyPanel}</aside>
       {showHistory && <div className="absolute inset-0 z-40 lg:hidden"><button aria-label="Close history overlay" onClick={() => setShowHistory(false)} className="absolute inset-0 bg-black/60" /><div className="relative h-full w-[min(300px,86%)] shadow-2xl">{historyPanel}</div></div>}
 
