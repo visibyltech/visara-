@@ -60,7 +60,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     <div className="space-y-7 pb-4">
       <section className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-600 dark:text-sky-400">{companyName || 'VISIBYL TECHNOLOGIES'} · YOUR WORKSPACE</p>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B1B3A] dark:text-white">Good day, {ownerName.split(' ')[0]}.</h1>
+        <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B1B3A] dark:text-white">Good day, Boss.</h1>
         <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400">What would you like to get done today?</p>
       </section>
 
