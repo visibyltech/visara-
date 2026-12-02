@@ -12,7 +12,6 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { VisaraColors } from '../../src/config/theme';
-import { VISARA_BACKEND_URL } from '../../src/config/firebase';
 
 export default function HomeScreen() {
   const router = useRouter();
