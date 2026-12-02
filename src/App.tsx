@@ -485,7 +485,7 @@ function VisaraAppShell() {
       <AuthGate
         theme={theme}
         onToggleTheme={handleToggleTheme}
-        ownerAllowlist={integrations?.ownerAllowlist || null}
+        ownerAllowlist={integrations?.ownerAllowlist || 'visibyl.biz@gmail.com'}
         authError={authError}
         onSignedIn={(token) => setGmailToken(token)}
       />
