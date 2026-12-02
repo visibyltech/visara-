@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Bot, Check, Copy, Loader2, Menu, MessageSquarePlus, Mic, MicOff,
-  Paperclip, Pencil, Plus, Search, Send, Sparkles, ThumbsDown,
+  Check, Copy, Loader2, Menu, MessageSquarePlus, Mic, MicOff,
+  Paperclip, Pencil, Plus, RefreshCw, Search, Send, Sparkles, ThumbsDown,
   ThumbsUp, Trash2, Volume2, X,
 } from 'lucide-react';
 import { playVisaraTts, stopSpokenAudio, transcribeAudioBlob } from '../../services/voiceEngine';
@@ -22,6 +22,7 @@ interface AssistantScreenProps {
   onEditMessage: (messageId: string, revisedText: string) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
   onRateResponse: (messageId: string, rating: 'positive' | 'negative') => Promise<void>;
+  onRetryResponse: (messageId: string) => Promise<void>;
   onCreateLiveTask: (args: { agentName: string; description: string; requiresApproval: boolean; actionType: string }) => Promise<void>;
   onApproveTask: (task: TaskDoc) => Promise<void>;
   onCancelTask: (task: TaskDoc) => Promise<void>;
@@ -50,10 +51,23 @@ async function compressChatImage(file: File): Promise<string> {
   throw new Error('This image is too large to attach. Please choose a smaller image.');
 }
 
+function formatMessageTimestamp(value: unknown): string {
+  if (!value) return '';
+  const candidate = value as { toMillis?: () => number; seconds?: number };
+  const milliseconds = typeof candidate.toMillis === 'function'
+    ? candidate.toMillis()
+    : typeof candidate.seconds === 'number'
+      ? candidate.seconds * 1000
+      : new Date(value as string | number | Date).getTime();
+  if (!Number.isFinite(milliseconds)) return '';
+  const date = new Date(milliseconds);
+  return `${date.toLocaleDateString([], { day: 'numeric', month: 'short' })} · ${date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+}
+
 export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   messages, chatSessions, activeChatId, responseRatings, onNewChat, onSelectChat,
   isBusy, autoSpeak, onToggleAutoSpeak, onSendInstruction, onEditMessage,
-  onDeleteMessage, onRateResponse,
+  onDeleteMessage, onRateResponse, onRetryResponse,
 }) => {
   const [textInput, setTextInput] = useState('');
   const [chatSearch, setChatSearch] = useState('');
@@ -138,7 +152,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   const historyPanel = (
     <div className="flex h-full flex-col bg-[#0b1220] text-slate-200">
       <div className="flex items-center justify-between gap-2 p-4">
-        <div className="flex items-center gap-2 font-semibold tracking-tight"><Sparkles className="h-5 w-5 text-sky-400" /> VISARA</div>
+        <div className="flex items-center gap-2 font-semibold tracking-tight"><img src="/visara-logo.png" alt="VISARA" className="h-7 w-7 rounded-full object-cover" /> VISARA</div>
         <button onClick={() => setShowHistory(false)} className="rounded-lg p-2 text-slate-400 hover:bg-white/10 lg:hidden" aria-label="Close chat history"><X className="h-5 w-5" /></button>
       </div>
       <button onClick={() => { onNewChat(); setShowHistory(false); }} className="mx-3 mb-4 flex items-center gap-3 rounded-xl border border-slate-700 px-3 py-3 text-left text-sm hover:bg-white/5">
@@ -164,7 +178,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   );
 
   return (
-    <div className="relative mx-auto flex h-[calc(100dvh-12rem)] min-h-[420px] w-full max-w-6xl overflow-hidden rounded-2xl border border-slate-800 bg-[#101827] text-slate-100 shadow-2xl lg:h-[min(780px,calc(100dvh-7rem))]">
+    <div className="fixed inset-0 z-40 flex h-[100dvh] min-h-0 w-screen max-w-none overflow-hidden rounded-none border-0 bg-[#101827] pb-[env(safe-area-inset-bottom)] text-slate-100 shadow-none">
       <aside className="hidden w-[260px] shrink-0 border-r border-slate-800 lg:block">{historyPanel}</aside>
       {showHistory && <div className="absolute inset-0 z-40 lg:hidden"><button aria-label="Close history overlay" onClick={() => setShowHistory(false)} className="absolute inset-0 bg-black/60" /><div className="relative h-full w-[min(300px,86%)] shadow-2xl">{historyPanel}</div></div>}
 
@@ -172,7 +186,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-800 px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
             <button onClick={() => setShowHistory(true)} aria-label="Open chat history" className="rounded-lg p-2 text-slate-400 hover:bg-white/5 lg:hidden"><Menu className="h-5 w-5" /></button>
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-500/15 text-sky-400"><Bot className="h-4 w-4" /></div>
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-500/15 text-sky-400"><img src="/visara-logo.png" alt="VISARA" className="h-8 w-8 shrink-0 rounded-full object-cover" /></div>
             <div className="min-w-0"><p className="truncate text-sm font-semibold text-white">VISARA</p><p className="text-[10px] text-slate-500">Your personal AI assistant</p></div>
           </div>
           <div className="flex items-center gap-1">
@@ -185,7 +199,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
           <div className="mx-auto max-w-3xl space-y-7">
             {chronologicalMessages.length === 0 && (
               <div className="flex min-h-[48vh] flex-col items-center justify-center px-5 text-center">
-                <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-500/10 text-sky-400"><Sparkles className="h-7 w-7" /></div>
+                <div className="mb-5 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-sky-500/10"><img src="/visara-logo.png" alt="VISARA" className="h-full w-full object-cover" /></div>
                 <h2 className="text-2xl font-semibold tracking-tight text-white">How can I help you today?</h2>
                 <p className="mt-2 max-w-md text-sm leading-6 text-slate-400">Ask VISARA to help with your business, research, planning, communication or everyday questions.</p>
                 <div className="mt-6 grid w-full max-w-xl gap-2 sm:grid-cols-2">
@@ -197,11 +211,12 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
             {chronologicalMessages.map((message) => {
               const isOwner = message.role === 'owner';
               const rating = responseRatings[message.id] || ratedMessages[message.id];
+              const timestamp = formatMessageTimestamp(message.createdAt);
               return (
                 <div key={message.id} className={'flex w-full gap-3 ' + (isOwner ? 'justify-end' : 'justify-start')}>
-                  {!isOwner && <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-500/15 text-sky-400"><Bot className="h-4 w-4" /></div>}
+                  {!isOwner && <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-500/15 text-sky-400"><img src="/visara-logo.png" alt="VISARA" className="h-8 w-8 shrink-0 rounded-full object-cover" /></div>}
                   <div className={'min-w-0 ' + (isOwner ? 'max-w-[88%] sm:max-w-[78%]' : 'max-w-[94%] flex-1 sm:max-w-[88%]')}>
-                    <div className={'mb-1.5 flex items-center gap-2 text-[11px] ' + (isOwner ? 'justify-end text-slate-500' : 'text-slate-500')}><span>{isOwner ? 'You' : 'VISARA'}</span>{message.agentUsed && !isOwner && <><span>·</span><span>{message.agentUsed}</span></>}</div>
+                    <div className={'mb-1.5 flex items-center gap-2 text-[11px] ' + (isOwner ? 'justify-end text-slate-500' : 'text-slate-500')}><span>{isOwner ? 'You' : 'VISARA'}</span>{message.agentUsed && !isOwner && <><span>·</span><span>{message.agentUsed}</span></>}{timestamp && <span className="text-[10px] text-slate-600">{timestamp}</span>}</div>
                     {editingMessageId === message.id ? (
                       <div className="space-y-2">
                         <textarea value={editDraft} onChange={(event) => setEditDraft(event.target.value)} rows={3} className="w-full rounded-xl border border-slate-600 bg-[#0b1220] p-3 text-sm text-white outline-none focus:border-sky-500" />
@@ -225,6 +240,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
                               <button disabled={busyMessageId === message.id} onClick={async () => { setBusyMessageId(message.id); try { await playVisaraTts(message.content); } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Voice playback failed.'); } finally { setBusyMessageId(null); } }} aria-label="Read response aloud" className="text-slate-500 hover:text-slate-200 disabled:opacity-40"><Volume2 className="h-4 w-4" /></button>
                               <button onClick={async () => { setRatedMessages((previous) => ({ ...previous, [message.id]: 'positive' })); await onRateResponse(message.id, 'positive'); }} aria-label="Helpful response" className={rating === 'positive' ? 'text-sky-400' : 'text-slate-500 hover:text-slate-200'}><ThumbsUp className="h-4 w-4" /></button>
                               <button onClick={async () => { setRatedMessages((previous) => ({ ...previous, [message.id]: 'negative' })); await onRateResponse(message.id, 'negative'); }} aria-label="Not helpful response" className={rating === 'negative' ? 'text-sky-400' : 'text-slate-500 hover:text-slate-200'}><ThumbsDown className="h-4 w-4" /></button>
+                              <button disabled={busyMessageId === message.id || isBusy} onClick={async () => { setBusyMessageId(message.id); try { await onRetryResponse(message.id); } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Could not retry this response.'); } finally { setBusyMessageId(null); } }} aria-label="Retry response" title="Try this answer again" className="text-slate-500 hover:text-sky-400 disabled:opacity-40"><RefreshCw className={'h-4 w-4 ' + (busyMessageId === message.id ? 'animate-spin' : '')} /></button>
                               <button disabled={busyMessageId === message.id} onClick={async () => { setBusyMessageId(message.id); try { await onDeleteMessage(message.id); } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Could not delete this message.'); } finally { setBusyMessageId(null); } }} aria-label="Delete response" className="text-slate-500 hover:text-rose-400"><Trash2 className="h-4 w-4" /></button>
                             </>
                           )}
@@ -237,7 +253,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
               );
             })}
 
-            {isBusy && <div className="flex items-start gap-3"><div className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-500/15 text-sky-400"><Bot className="h-4 w-4" /></div><div className="pt-1 text-sm text-slate-400"><span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-sky-400" /> VISARA is thinking…</span></div></div>}
+            {isBusy && <div className="flex items-start gap-3"><div className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-500/15 text-sky-400"><img src="/visara-logo.png" alt="VISARA" className="h-8 w-8 shrink-0 rounded-full object-cover" /></div><div className="pt-1 text-sm text-slate-400"><span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-sky-400" /> VISARA is thinking…</span></div></div>}
             <div ref={scrollEndRef} />
           </div>
         </div>
