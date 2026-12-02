@@ -399,7 +399,7 @@ service cloud.firestore {
     // 12. Assistant Conversation Messages
     function isValidAssistantMessage(data) {
       return data.keys().hasAll(['ownerId', 'workspaceId', 'role', 'content', 'inputMode', 'createdAt'])
-        && data.keys().hasOnly(['ownerId', 'workspaceId', 'role', 'content', 'agentUsed', 'taskId', 'inputMode', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'role', 'content', 'agentUsed', 'taskId', 'inputMode', 'attachmentDataUrl', 'createdAt'])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && isValidId(data.workspaceId)
@@ -407,6 +407,96 @@ service cloud.firestore {
         && isStr(data.content, 1, 6000)
         && (!('agentUsed' in data) || isStr(data.agentUsed, 0, 100))
         && (!('taskId' in data) || isStr(data.taskId, 0, 128))
+        && (!('attachmentDataUrl' in data) || (data.attachmentDataUrl is string && data.attachmentDataUrl.size() <= 700000 && data.attachmentDataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+
+        && data.inputMode in ['voice', 'text', 'live']
+        && data.createdAt is timestamp;
+    }
+
+    match /assistantMessages/{messageId} {
+      allow get: if isValidId(messageId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(messageId) && isValidAssistantMessage(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if false;
+      allow delete: if isValidId(messageId) && isOwnerExisting();
+    }
+
+    // 13. Immutable Activity Logs
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'actorEmail', 'action', 'targetType', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && isStr(data.actorEmail, 3, 200)
+        && isStr(data.action, 1, 120)
+        && isStr(data.targetType, 1, 80)
+        && (!('targetId' in data) || isStr(data.targetId, 0, 128))
+        && (!('details' in data) || isStr(data.details, 0, 1000))
+        && data.createdAt is timestamp;
+    }
+
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(logId) && isValidActivityLog(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 14. Integration Account Identities (Non-Secret)
+    function isValidIntegrationAccount(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'provider', 'accountLabel', 'isEnabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'provider', 'accountLabel', 'externalIdentifier', 'isEnabled', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && data.provider in ['whatsapp_business', 'gmail', 'facebook_page', 'instagram_pro', 'google_places', 'expo_push']
+        && isStr(data.accountLabel, 1, 120)
+        && (!('externalIdentifier' in data) || isStr(data.externalIdentifier, 0, 160))
+        && data.isEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /integrationAccounts/{accountId} {
+      allow get: if isValidId(accountId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(accountId) && isValidIntegrationAccount(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(accountId) && isValidIntegrationAccount(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['accountLabel', 'externalIdentifier', 'isEnabled', 'updatedAt']);
+      allow delete: if isValidId(accountId) && isOwnerExisting();
+    }
+
+        // Mobile push-device registrations. A signed-in owner may only manage their own devices.
+        match /pushDevices/{deviceId} {
+          allow get: if isSignedIn() && (!exists(/databases/$(database)/documents/pushDevices/$(deviceId)) || resource.data.ownerId == request.auth.uid);
+          allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+          allow create: if isSignedIn()
+            && incoming().keys().hasOnly(['ownerId', 'expoPushToken', 'platform', 'createdAt', 'updatedAt'])
+            && incoming().keys().hasAll(['ownerId', 'expoPushToken', 'platform', 'createdAt', 'updatedAt'])
+            && incoming().ownerId == request.auth.uid
+            && isStr(incoming().expoPushToken, 20, 256)
+            && incoming().platform in ['android', 'ios']
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time;
+          allow update: if isSignedIn()
+            && existing().ownerId == request.auth.uid
+            && incoming().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['expoPushToken', 'platform', 'updatedAt'])
+            && isStr(incoming().expoPushToken, 20, 256)
+            && incoming().platform in ['android', 'ios']
+            && incoming().updatedAt == request.time;
+          allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        }
+  }
+}
+)))
         && data.inputMode in ['voice', 'text', 'live']
         && data.createdAt is timestamp;
     }
