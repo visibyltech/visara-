@@ -16,6 +16,7 @@ import {
   Check,
   Bot,
   Loader2,
+  Search,
 } from 'lucide-react';
 import {
   GeminiLiveSessionClient,
@@ -30,6 +31,7 @@ import {
 } from '../../types/visara';
 
 interface AssistantScreenProps {
+  chatSessions:Array<{id:string;title:string}>;activeChatId:string;responseRatings:Record<string,'positive'|'negative'>;onNewChat:()=>void;onSelectChat:(id:string)=>void;
   messages: AssistantMessageDoc[];
   tasks: TaskDoc[];
   isBusy: boolean;
@@ -53,7 +55,7 @@ interface AssistantScreenProps {
 }
 
 export const AssistantScreen: React.FC<AssistantScreenProps> = ({
-  messages,
+  messages, chatSessions, activeChatId, responseRatings, onNewChat, onSelectChat,
   tasks,
   isBusy,
   autoSpeak,
@@ -67,6 +69,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   onCancelTask,
 }) => {
   const [textInput, setTextInput] = useState('');
+  const [chatSearch,setChatSearch]=useState('');
   const [isRecording, setIsRecording] = useState(false);
   const [recordingStatus, setRecordingStatus] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -207,6 +210,11 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
     <div className="w-full max-w-4xl mx-auto space-y-4">
       {/* Left/Main Column: Voice Studio + Conversation History */}
       <div className="space-y-4">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1730] p-3 space-y-3">
+          <div className="flex items-center justify-between"><strong className="text-sm">Your chats</strong><button onClick={onNewChat} className="rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white">+ New chat</button></div>
+          <div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"/><input value={chatSearch} onChange={e=>setChatSearch(e.target.value)} placeholder="Search previous chats…" className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#071124] py-2.5 pl-9 pr-3 text-sm"/></div>
+          <div className="flex gap-2 overflow-x-auto">{chatSessions.filter(c=>c.title.toLowerCase().includes(chatSearch.toLowerCase())).map(c=><button key={c.id} onClick={()=>onSelectChat(c.id)} className={'shrink-0 max-w-[220px] truncate rounded-full border px-3 py-2 text-xs '+(activeChatId===c.id?'border-blue-500 bg-blue-50 text-blue-700':'border-slate-200 dark:border-slate-700 text-slate-600')}>{c.title}</button>)}</div>
+        </section>
         {/* Voice & Gemini Live Control Bar */}
         <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1730] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -376,8 +384,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
                               <button disabled={busyMessageId === m.id} onClick={async () => { setBusyMessageId(m.id); setVoiceError(null); try { await playVisaraTts(m.content); } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Voice playback failed.'); } finally { setBusyMessageId(null); } }} className="text-[11px] text-blue-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 disabled:opacity-50">
                                 <Volume2 className="w-3 h-3" /><span>{busyMessageId === m.id ? 'Preparing voice…' : 'Play Voice'}</span>
                               </button>
-                              <button onClick={async () => { setRatedMessages((previous) => ({ ...previous, [m.id]: 'positive' })); await onRateResponse(m.id, 'positive'); }} aria-label="Good response" className={`text-[11px] inline-flex items-center gap-1 ${ratedMessages[m.id] === 'positive' ? 'text-emerald-600' : 'text-slate-500'}`}><ThumbsUp className="h-3.5 w-3.5" /> Helpful</button>
-                              <button onClick={async () => { setRatedMessages((previous) => ({ ...previous, [m.id]: 'negative' })); await onRateResponse(m.id, 'negative'); }} aria-label="Poor response" className={`text-[11px] inline-flex items-center gap-1 ${ratedMessages[m.id] === 'negative' ? 'text-rose-600' : 'text-slate-500'}`}><ThumbsDown className="h-3.5 w-3.5" /> Not helpful</button>
+                              {(responseRatings[m.id]||ratedMessages[m.id])?<span className="text-[11px]">{(responseRatings[m.id]||ratedMessages[m.id])==='positive'?'✓ Helpful':'✕ Not helpful'}</span>:<><button onClick={async()=>{setRatedMessages(p=>({...p,[m.id]:'positive'}));await onRateResponse(m.id,'positive');}} className="text-[11px] inline-flex items-center gap-1 text-slate-500"><ThumbsUp className="h-3.5 w-3.5"/> Helpful</button><button onClick={async()=>{setRatedMessages(p=>({...p,[m.id]:'negative'}));await onRateResponse(m.id,'negative');}} className="text-[11px] inline-flex items-center gap-1 text-slate-500"><ThumbsDown className="h-3.5 w-3.5"/> Not helpful</button></>}
                               <button disabled={busyMessageId === m.id} onClick={async () => { setBusyMessageId(m.id); try { await onDeleteMessage(m.id); } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Could not delete this message.'); } finally { setBusyMessageId(null); } }} className="text-[11px] text-rose-600 inline-flex items-center gap-1 disabled:opacity-50"><Trash2 className="h-3 w-3" /> Delete</button>
                             </>
                           )}
