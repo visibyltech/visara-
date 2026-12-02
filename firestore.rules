@@ -56,7 +56,7 @@ service cloud.firestore {
     }
 
     match /workspaces/{workspaceId} {
-      allow get: if isValidId(workspaceId) && isOwnerExisting();
+      allow get: if isValidId(workspaceId) && (!exists(/databases/$(database)/documents/workspaces/$(workspaceId)) || isOwnerExisting());
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isSignedIn() && isValidId(workspaceId) && isValidWorkspace(incoming())
         && incoming().createdAt == request.time && incoming().updatedAt == request.time;
