@@ -69,7 +69,7 @@ export interface LiveSessionHandlers {
   onInputTranscript: (text: string) => void;
   onOutputTranscript: (text: string) => void;
   onInterrupted: () => void;
-  onToolTriggered: (tool: { id?: string; name?: string; args?: Record<string, unknown> }) => void;
+  onToolTriggered: (tool: { id?: string; name?: string; args?: Record<string, unknown> }) => void | Promise<void>;
 }
 
 export class OpenAILiveSessionClient {
@@ -113,7 +113,7 @@ export class OpenAILiveSessionClient {
           }
           if (msg.type === 'response.function_call_arguments.done') {
             const args = (() => { try { return JSON.parse(msg.arguments || '{}'); } catch { return {}; } })();
-            handlers.onToolTriggered({ id: msg.call_id, name: msg.name, args });
+            await handlers.onToolTriggered({ id: msg.call_id, name: msg.name, args });
             this.channel?.send(JSON.stringify({
               type: 'conversation.item.create',
               item: {
