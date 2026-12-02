@@ -467,10 +467,9 @@ function VisaraAppShell() {
     const index = chronological.findIndex((message) => message.id === messageId);
     const original = chronological[index];
     if (!original || original.role !== 'owner') return;
-    const following = chronological[index + 1];
-    const removeIds = [original.id, ...(following?.role === 'visara' ? [following.id] : [])];
-    await Promise.all(removeIds.map((id) => deleteAssistantMessage(id)));
-    const remainingHistory = assistantMessages.filter((message) => !removeIds.includes(message.id));
+    // Replace only the selected prompt. Keep prior assistant replies and task history intact.
+    await deleteAssistantMessage(original.id);
+    const remainingHistory = assistantMessages.filter((message) => message.id !== original.id);
     await handleInstruction(revisedText.trim(), original.inputMode, remainingHistory);
   };
 
