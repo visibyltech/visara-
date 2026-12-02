@@ -24,15 +24,44 @@ export default function RootLayout() {
   const router = useRouter();
   const segments = useSegments();
 
-  useEffect(() => onAuthStateChanged(auth, async (nextUser) => {
-    if (nextUser && nextUser.email?.toLowerCase() !== 'visibyl.biz@gmail.com') {
-      await signOut(auth);
-      setUser(null);
-    } else {
-      setUser(nextUser);
-    }
-    setAuthReady(true);
-  }), []);
+  useEffect(() => {
+    let mounted = true;
+    let initialAuthResolved = false;
+
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      if (nextUser && nextUser.email?.toLowerCase() !== 'visibyl.biz@gmail.com') {
+        await signOut(auth);
+        if (mounted) setUser(null);
+      } else if (mounted) {
+        setUser(nextUser);
+      }
+      if (mounted && initialAuthResolved) setAuthReady(true);
+    });
+
+    // Wait for Firebase to finish restoring AsyncStorage persistence before
+    // deciding whether the owner needs to see the sign-in screen.
+    auth.authStateReady().then(() => {
+      if (!mounted) return;
+      initialAuthResolved = true;
+      const restoredUser = auth.currentUser;
+      if (restoredUser && restoredUser.email?.toLowerCase() !== 'visibyl.biz@gmail.com') {
+        signOut(auth).finally(() => {
+          if (mounted) {
+            setUser(null);
+            setAuthReady(true);
+          }
+        });
+        return;
+      }
+      setUser(restoredUser);
+      setAuthReady(true);
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     if (!authReady) return;
