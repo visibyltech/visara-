@@ -161,14 +161,22 @@ async function notifyTaskOwner(ownerId: string, taskId: string, title: string, b
 /** Notify on creation when a task immediately requires owner approval. */
 export const onTaskCreatedNotifyOwner = onDocumentCreated({ document: 'tasks/{taskId}', database: FIRESTORE_DATABASE_ID }, async (event) => {
   const task = event.data?.data();
-  if (!task || task.status !== 'awaiting_approval' || !task.ownerId) return;
-  await notifyTaskOwner(
-    task.ownerId,
-    event.params.taskId,
-    'VISARA needs your approval',
-    task.description || 'A task is waiting for your review.',
-    task.status
-  );
+  if (!task || !task.ownerId) return;
+  const status = String(task.status || '');
+  if (!['completed', 'failed', 'awaiting_approval'].includes(status)) return;
+
+  const title = status === 'completed'
+    ? 'VISARA task completed'
+    : status === 'failed'
+      ? 'VISARA task needs attention'
+      : 'VISARA approval required';
+  const detail = status === 'completed'
+    ? (task.resultSummary || 'Your assigned task was completed successfully.')
+    : status === 'failed'
+      ? (task.errorMessage || 'A task failed. Open VISARA to review it.')
+      : (task.description || 'A task is waiting for your approval.');
+
+  await notifyTaskOwner(task.ownerId, event.params.taskId, title, detail, status);
 });
 
 /** Notify when a task transitions to completed, failed, or awaiting approval. */
