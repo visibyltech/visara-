@@ -13,12 +13,13 @@ interface HomeDashboardProps {
   isBusy: boolean;
   onNavigate: (section: NavSection) => void;
   onStartVoiceAssistant: () => void;
+  onStartNewChat: () => void;
   onQuickCommand: (command: string) => Promise<void>;
 }
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   ownerName, companyName, tasks, followups, leads, integrations, gmailConnected,
-  isBusy, onNavigate, onStartVoiceAssistant, onQuickCommand,
+  isBusy, onNavigate, onStartVoiceAssistant, onStartNewChat, onQuickCommand,
 }) => {
   const [commandInput, setCommandInput] = useState('');
   const pendingTasks = tasks.filter((t) => ['pending', 'awaiting_approval', 'running'].includes(t.status));
@@ -75,6 +76,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             className="w-full resize-none bg-transparent px-2 py-2 text-sm sm:text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
           />
           <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <button type="button" onClick={onStartNewChat} className="min-h-[38px] px-3 rounded-xl text-xs font-semibold text-blue-600 dark:text-sky-400">+ New chat</button>
             <button type="button" onClick={onStartVoiceAssistant} className="min-h-[38px] px-3 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 inline-flex items-center gap-2">
               <Mic className="w-4 h-4" /> Voice
             </button>
