@@ -24,8 +24,13 @@ export default function RootLayout() {
   const router = useRouter();
   const segments = useSegments();
 
-  useEffect(() => onAuthStateChanged(auth, (nextUser) => {
-    setUser(nextUser);
+  useEffect(() => onAuthStateChanged(auth, async (nextUser) => {
+    if (nextUser && nextUser.email?.toLowerCase() !== 'visibyl.biz@gmail.com') {
+      await signOut(auth);
+      setUser(null);
+    } else {
+      setUser(nextUser);
+    }
     setAuthReady(true);
   }), []);
 
