@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Check, Copy, Loader2, Menu, MessageSquarePlus, Mic, MicOff,
   Paperclip, Pencil, Plus, RefreshCw, Search, Send, Sparkles, ThumbsDown,
-  ThumbsUp, Trash2, Volume2, X,
+  ThumbsUp, Trash2, Volume2, X, Headphones, PhoneOff,
 } from 'lucide-react';
-import { playVisaraTts, stopSpokenAudio, transcribeAudioBlob } from '../../services/voiceEngine';
+import { playVisaraTts, stopSpokenAudio, transcribeAudioBlob, OpenAILiveSessionClient } from '../../services/voiceEngine';
 import { type AssistantMessageDoc, type TaskDoc } from '../../types/visara';
 
 interface AssistantScreenProps {
@@ -81,6 +81,10 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   const [editDraft, setEditDraft] = useState('');
   const [busyMessageId, setBusyMessageId] = useState<string | null>(null);
   const [ratedMessages, setRatedMessages] = useState<Record<string, 'positive' | 'negative'>>({});
+  const [liveConnecting, setLiveConnecting] = useState(false);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [liveCaption, setLiveCaption] = useState('');
+  const liveClientRef = useRef<OpenAILiveSessionClient | null>(null);
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -92,6 +96,45 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   }, [messages.length, isBusy]);
 
   useEffect(() => () => stopSpokenAudio(), []);
+  useEffect(() => () => { liveClientRef.current?.stop(); liveClientRef.current = null; }, []);
+
+  const startLiveVoice = async () => {
+    if (liveConnecting || liveConnected) return;
+    setVoiceError(null);
+    setLiveCaption('');
+    setLiveConnecting(true);
+    const client = new OpenAILiveSessionClient();
+    liveClientRef.current = client;
+    await client.start({
+      onStatus: (status, detail) => {
+        if (status === 'connected') { setLiveConnecting(false); setLiveConnected(true); }
+        if (status === 'closed') { setLiveConnecting(false); setLiveConnected(false); }
+        if (status === 'error') { setLiveConnecting(false); setLiveConnected(false); setVoiceError(detail || 'OpenAI live voice failed.'); }
+      },
+      onInputTranscript: (text) => setLiveCaption('You: ' + text),
+      onOutputTranscript: (text) => setLiveCaption((previous) => previous.startsWith('VISARA: ') ? 'VISARA: ' + previous.slice(8) + text : 'VISARA: ' + text),
+      onInterrupted: () => setLiveCaption('Listening…'),
+      onToolTriggered: async (tool) => {
+        if (tool.name !== 'createAgentTask') return;
+        const args = tool.args || {};
+        await onCreateLiveTask({
+          agentName: String(args.agentName || 'Personal Assistant Agent'),
+          description: String(args.description || 'Live voice task'),
+          requiresApproval: args.requiresApproval === true,
+          actionType: String(args.actionType || 'create_task'),
+        });
+      },
+    });
+    setLiveConnecting(false);
+  };
+
+  const stopLiveVoice = () => {
+    liveClientRef.current?.stop();
+    liveClientRef.current = null;
+    setLiveConnecting(false);
+    setLiveConnected(false);
+    setLiveCaption('');
+  };
 
   const startVoiceRecording = async () => {
     setVoiceError(null);
@@ -269,10 +312,13 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
                 <div className="flex items-center gap-1">
                   <button type="button" onClick={() => imageInputRef.current?.click()} disabled={isBusy || isPreparingImage} aria-label="Attach a photo" className="rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-white disabled:opacity-40"><Paperclip className="h-5 w-5" /></button>
                   <button type="button" onClick={isRecording ? stopVoiceRecording : startVoiceRecording} disabled={isBusy || isPreparingImage} aria-label={isRecording ? 'Stop recording' : 'Record voice message'} className={'rounded-lg p-2 disabled:opacity-40 ' + (isRecording ? 'bg-rose-500/15 text-rose-400' : 'text-slate-400 hover:bg-white/5 hover:text-white')}>{isRecording ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}</button>
+                  <button type="button" onClick={liveConnected ? stopLiveVoice : startLiveVoice} disabled={isBusy || isPreparingImage || liveConnecting || isRecording} aria-label={liveConnected ? 'End live voice conversation' : 'Start live voice conversation'} title={liveConnected ? 'End live voice' : 'Talk live with VISARA'} className={'rounded-lg p-2 disabled:opacity-40 ' + (liveConnected ? 'bg-emerald-500/15 text-emerald-400' : 'text-slate-400 hover:bg-white/5 hover:text-white')}>{liveConnected ? <PhoneOff className="h-5 w-5" /> : <Headphones className="h-5 w-5" />}</button>
                 </div>
                 <div className="flex items-center gap-2"><span className="hidden text-[10px] text-slate-600 sm:inline">Enter to send · Shift + Enter for a new line</span><button type="submit" disabled={isBusy || isPreparingImage || (!textInput.trim() && !selectedImage)} aria-label="Send message" className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-600 text-white transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-4 w-4" /></button></div>
               </div>
             </form>
+            {liveConnecting && <p className="px-2 pt-2 text-xs text-sky-300">Connecting to OpenAI live voice…</p>}
+            {liveConnected && <div className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"><span className="min-w-0 truncate">Live with VISARA · {liveCaption || 'Speak naturally. VISARA is listening.'}</span><button type="button" onClick={stopLiveVoice} className="shrink-0 font-semibold">End</button></div>}
             {(recordingStatus || isPreparingImage) && <p className="px-2 pt-2 text-xs text-slate-500">{recordingStatus || 'Preparing image…'}</p>}
             <p className="pt-2 text-center text-[10px] text-slate-600">VISARA can make mistakes. Check important information before acting on it.</p>
           </div>
