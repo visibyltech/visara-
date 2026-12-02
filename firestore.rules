@@ -474,7 +474,8 @@ service cloud.firestore {
 
         // Mobile push-device registrations. A signed-in owner may only manage their own devices.
         match /pushDevices/{deviceId} {
-          allow get, list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+          allow get: if isSignedIn() && (!exists(/databases/$(database)/documents/pushDevices/$(deviceId)) || resource.data.ownerId == request.auth.uid);
+          allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
           allow create: if isSignedIn()
             && incoming().keys().hasOnly(['ownerId', 'expoPushToken', 'platform', 'createdAt', 'updatedAt'])
             && incoming().keys().hasAll(['ownerId', 'expoPushToken', 'platform', 'createdAt', 'updatedAt'])
