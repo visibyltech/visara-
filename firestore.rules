@@ -471,27 +471,26 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['accountLabel', 'externalIdentifier', 'isEnabled', 'updatedAt']);
       allow delete: if isValidId(accountId) && isOwnerExisting();
     }
+
+        // Mobile push-device registrations. A signed-in owner may only manage their own devices.
+        match /pushDevices/{deviceId} {
+          allow get, list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+          allow create: if isSignedIn()
+            && incoming().keys().hasOnly(['ownerId', 'expoPushToken', 'platform', 'createdAt', 'updatedAt'])
+            && incoming().keys().hasAll(['ownerId', 'expoPushToken', 'platform', 'createdAt', 'updatedAt'])
+            && incoming().ownerId == request.auth.uid
+            && isStr(incoming().expoPushToken, 20, 256)
+            && incoming().platform in ['android', 'ios']
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time;
+          allow update: if isSignedIn()
+            && existing().ownerId == request.auth.uid
+            && incoming().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['expoPushToken', 'platform', 'updatedAt'])
+            && isStr(incoming().expoPushToken, 20, 256)
+            && incoming().platform in ['android', 'ios']
+            && incoming().updatedAt == request.time;
+          allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        }
   }
 }
-
-
-    // Mobile push-device registrations. A signed-in owner may only manage their own devices.
-    match /pushDevices/{deviceId} {
-      allow get, list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-      allow create: if isSignedIn()
-        && incoming().keys().hasOnly(['ownerId', 'expoPushToken', 'platform', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasAll(['ownerId', 'expoPushToken', 'platform', 'createdAt', 'updatedAt'])
-        && incoming().ownerId == request.auth.uid
-        && isStr(incoming().expoPushToken, 20, 256)
-        && incoming().platform in ['android', 'ios']
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isSignedIn()
-        && existing().ownerId == request.auth.uid
-        && incoming().ownerId == request.auth.uid
-        && incoming().diff(existing()).affectedKeys().hasOnly(['expoPushToken', 'platform', 'updatedAt'])
-        && isStr(incoming().expoPushToken, 20, 256)
-        && incoming().platform in ['android', 'ios']
-        && incoming().updatedAt == request.time;
-      allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-    }
