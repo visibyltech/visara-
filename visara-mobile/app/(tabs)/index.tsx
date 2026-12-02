@@ -23,18 +23,10 @@ export default function HomeScreen() {
 
   const sendQuickCommand = async () => {
     if (!command.trim()) return;
-    try {
-      const res = await fetch(`${VISARA_BACKEND_URL}/api/ai/orchestrate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: command.trim() }),
-      });
-      const data = (await res.json()) as { spokenReply?: string; agentName?: string };
-      setReply(`${data.agentName || 'VISARA'}: ${data.spokenReply || 'Instruction queued.'}`);
-      setCommand('');
-    } catch {
-      setReply('Unable to reach VISARA server. Verify EXPO_PUBLIC_VISARA_BACKEND_URL.');
-    }
+    const instruction = command.trim();
+    setCommand('');
+    setReply('Opening VISARA Assistant…');
+    router.push({ pathname: '/(tabs)/assistant', params: { command: instruction, requestId: String(Date.now()) } });
   };
 
   return (
