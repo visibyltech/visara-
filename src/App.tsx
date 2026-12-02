@@ -332,7 +332,8 @@ function VisaraAppShell() {
   const handleInstruction = async (
     text: string,
     mode: 'voice' | 'text' | 'live',
-    historyOverride?: AssistantMessageDoc[]
+    historyOverride?: AssistantMessageDoc[],
+    imageDataUrl?: string
   ) => {
     if (!user || !workspace) return;
     setIsOrchestrating(true);
@@ -344,6 +345,7 @@ function VisaraAppShell() {
         workspaceId: workspace.id,
         role: 'owner',
         content: text,
+        ...(imageDataUrl ? { attachmentDataUrl: imageDataUrl } : {}),
         inputMode: mode,
       });
 
@@ -352,6 +354,7 @@ function VisaraAppShell() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           command: text,
+          ...(imageDataUrl ? { imageDataUrl } : {}),
           history: (historyOverride || assistantMessages).slice(0, 8).map((m) => ({
             role: m.role,
             content: m.content,
