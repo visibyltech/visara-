@@ -33,25 +33,8 @@ export async function playVisaraTts(text: string): Promise<void> {
   }
 }
 
-export async function transcribeAudioBlob(blob: Blob): Promise<string> {
-  const buffer = await blob.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  const audioBase64 = btoa(binary);
-  const res = await fetch('/api/ai/transcribe', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audioBase64, mimeType: blob.type || 'audio/webm' }),
-  });
-  const raw = await res.text();
-  let data: { transcript?: string; error?: string };
-  try { data = JSON.parse(raw) as { transcript?: string; error?: string }; }
-  catch { throw new Error(`Voice recognition service returned an invalid response (HTTP ${res.status}). Please try again shortly.`); }
-  if (!res.ok) throw new Error(data.error || 'Voice transcription failed');
-  return data.transcript || '';
-}
+function encodeWav16kMono(samples:Float32Array,sourceRate:number):Blob{const rate=16000,ratio=sourceRate/rate,length=Math.max(1,Math.floor(samples.length/ratio)),buffer=new ArrayBuffer(44+length*2),v=new DataView(buffer);const w=(o:number,t:string)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));};w(0,'RIFF');v.setUint32(4,36+length*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,length*2,true);for(let i=0;i<length;i++){const p=i*ratio,l=Math.floor(p),r=Math.min(l+1,samples.length-1),f=p-l,x=Math.max(-1,Math.min(1,samples[l]*(1-f)+samples[r]*f));v.setInt16(44+i*2,x<0?x*32768:x*32767,true);}return new Blob([buffer],{type:'audio/wav'});}
+export async function transcribeAudioBlob(blob:Blob):Promise<string>{const C=window.AudioContext||(window as any).webkitAudioContext;if(!C)throw new Error('Audio decoding is not supported in this browser.');const ctx=new C();let wav:Blob;try{const a=await ctx.decodeAudioData(await blob.arrayBuffer()),mono=new Float32Array(a.length);for(let c=0;c<a.numberOfChannels;c++){const d=a.getChannelData(c);for(let i=0;i<d.length;i++)mono[i]+=d[i]/a.numberOfChannels;}wav=encodeWav16kMono(mono,a.sampleRate);}catch{throw new Error('Could not convert the recording. Please try recording again.');}finally{await ctx.close().catch(()=>{});}const b=new Uint8Array(await wav.arrayBuffer());let bin='';for(let i=0;i<b.length;i+=32768)bin+=String.fromCharCode(...b.subarray(i,i+32768));const res=await fetch('/api/ai/transcribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audioBase64:btoa(bin),mimeType:'audio/wav'})});const raw=await res.text();let data:any;try{data=JSON.parse(raw);}catch{throw new Error('Voice service returned an invalid response (HTTP '+res.status+').');}if(!res.ok)throw new Error(data.error||'Voice transcription failed (HTTP '+res.status+').');return data.transcript||'';}
 
 function float32ToPcm16Base64(float32: Float32Array): string {
   const pcm16 = new Int16Array(float32.length);
