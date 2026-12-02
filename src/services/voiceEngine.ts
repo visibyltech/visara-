@@ -73,126 +73,108 @@ export interface LiveSessionHandlers {
 }
 
 export class OpenAILiveSessionClient {
-  private ws: WebSocket | null = null;
-  private inputCtx: AudioContext | null = null;
-  private outputCtx: AudioContext | null = null;
+  private peer: RTCPeerConnection | null = null;
   private stream: MediaStream | null = null;
-  private processor: ScriptProcessorNode | null = null;
-  private nextStartTime = 0;
-  private activeSources: AudioBufferSourceNode[] = [];
+  private channel: RTCDataChannel | null = null;
+  private remoteAudio: HTMLAudioElement | null = null;
 
   async start(handlers: LiveSessionHandlers): Promise<void> {
     handlers.onStatus('connecting');
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/api/live`);
-    this.ws = ws;
-
-    this.inputCtx = new AudioContext({ sampleRate: 24000 });
-    this.outputCtx = new AudioContext({ sampleRate: 24000 });
-    this.nextStartTime = this.outputCtx.currentTime;
-
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const source = this.inputCtx.createMediaStreamSource(this.stream);
-    this.processor = this.inputCtx.createScriptProcessor(4096, 1, 1);
-    source.connect(this.processor);
-    this.processor.connect(this.inputCtx.destination);
-
-    this.processor.onaudioprocess = (e) => {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        const base64 = float32ToPcm16Base64(e.inputBuffer.getChannelData(0));
-        this.ws.send(JSON.stringify({ audio: base64 }));
+    try {
+      const tokenResponse = await fetch('/api/ai/live-session', { method: 'POST' });
+      const tokenData = await tokenResponse.json() as { clientSecret?: string; error?: string };
+      if (!tokenResponse.ok || !tokenData.clientSecret) {
+        throw new Error(tokenData.error || 'Could not create an OpenAI live voice session.');
       }
-    };
 
-    ws.onmessage = (event) => {
-      const msg = JSON.parse(event.data) as {
-        status?: string;
-        error?: string;
-        audio?: string;
-        inputTranscript?: string;
-        outputTranscript?: string;
-        interrupted?: boolean;
-        toolTriggered?: { id?: string; name?: string; args?: Record<string, unknown> };
+      this.peer = new RTCPeerConnection();
+      this.remoteAudio = document.createElement('audio');
+      this.remoteAudio.autoplay = true;
+      this.remoteAudio.setAttribute('playsinline', 'true');
+      this.peer.ontrack = (event) => {
+        if (!this.remoteAudio) return;
+        this.remoteAudio.srcObject = event.streams[0];
+        this.remoteAudio.play().catch(() => {});
       };
 
-      if (msg.status === 'connected') handlers.onStatus('connected');
-      if (msg.status === 'closed') handlers.onStatus('closed');
-      if (msg.error) handlers.onStatus('error', msg.error);
-      if (msg.inputTranscript) handlers.onInputTranscript(msg.inputTranscript);
-      if (msg.outputTranscript) handlers.onOutputTranscript(msg.outputTranscript);
-      if (msg.toolTriggered) handlers.onToolTriggered(msg.toolTriggered);
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.stream.getTracks().forEach((track) => this.peer?.addTrack(track, this.stream!));
+      this.channel = this.peer.createDataChannel('oai-events');
+      this.channel.onopen = () => handlers.onStatus('connected');
+      this.channel.onmessage = async (event) => {
+        try {
+          const msg = JSON.parse(event.data) as Record<string, any>;
+          if (msg.type === 'input_audio_buffer.speech_started') handlers.onInterrupted();
+          if (msg.type === 'conversation.item.input_audio_transcription.completed') {
+            handlers.onInputTranscript(String(msg.transcript || ''));
+          }
+          if (msg.type === 'response.output_audio_transcript.delta') {
+            handlers.onOutputTranscript(String(msg.delta || ''));
+          }
+          if (msg.type === 'response.function_call_arguments.done') {
+            const args = (() => { try { return JSON.parse(msg.arguments || '{}'); } catch { return {}; } })();
+            handlers.onToolTriggered({ id: msg.call_id, name: msg.name, args });
+            this.channel?.send(JSON.stringify({
+              type: 'conversation.item.create',
+              item: {
+                type: 'function_call_output',
+                call_id: msg.call_id,
+                output: JSON.stringify({ queued: true, note: 'Task sent to VISARA Task Center for owner review.' }),
+              },
+            }));
+            this.channel?.send(JSON.stringify({ type: 'response.create', response: { output_modalities: ['audio'] } }));
+          }
+          if (msg.type === 'error') handlers.onStatus('error', msg.error?.message || 'OpenAI live voice error.');
+        } catch {
+          handlers.onStatus('error', 'Could not read the live voice response.');
+        }
+      };
 
-      if (msg.interrupted) {
-        this.clearPlaybackQueue();
-        handlers.onInterrupted();
+      const offer = await this.peer.createOffer();
+      await this.peer.setLocalDescription(offer);
+      const answerResponse = await fetch('https://api.openai.com/v1/realtime/calls', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + tokenData.clientSecret,
+          'Content-Type': 'application/sdp',
+        },
+        body: offer.sdp,
+      });
+      if (!answerResponse.ok) {
+        throw new Error((await answerResponse.text()) || 'OpenAI could not connect the live voice session.');
       }
-      if (msg.audio && this.outputCtx) {
-        this.schedulePcmPlayback(msg.audio);
-      }
-    };
-
-    ws.onerror = () => {
-      handlers.onStatus('error', 'WebSocket connection error.');
-    };
-    ws.onclose = () => {
-      handlers.onStatus('closed');
-    };
-  }
-
-  private schedulePcmPlayback(base64Audio: string) {
-    if (!this.outputCtx) return;
-    const float32 = base64Pcm16ToFloat32(base64Audio);
-    const buffer = this.outputCtx.createBuffer(1, float32.length, 24000);
-    buffer.copyToChannel(new Float32Array(float32), 0);
-
-    const src = this.outputCtx.createBufferSource();
-    src.buffer = buffer;
-    src.connect(this.outputCtx.destination);
-
-    const startAt = Math.max(this.outputCtx.currentTime, this.nextStartTime);
-    src.start(startAt);
-    this.nextStartTime = startAt + buffer.duration;
-    this.activeSources.push(src);
-    src.onended = () => {
-      this.activeSources = this.activeSources.filter((s) => s !== src);
-    };
-  }
-
-  clearPlaybackQueue() {
-    for (const s of this.activeSources) {
-      try {
-        s.stop();
-      } catch {
-        // ignore
-      }
-    }
-    this.activeSources = [];
-    if (this.outputCtx) {
-      this.nextStartTime = this.outputCtx.currentTime;
+      const answerSdp = await answerResponse.text();
+      await this.peer.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+    } catch (error) {
+      handlers.onStatus('error', error instanceof Error ? error.message : 'Unable to start OpenAI live voice.');
+      this.stop();
     }
   }
 
   sendText(text: string) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ text }));
-    }
+    if (!text.trim() || this.channel?.readyState !== 'open') return;
+    this.channel.send(JSON.stringify({
+      type: 'conversation.item.create',
+      item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] },
+    }));
+    this.channel.send(JSON.stringify({ type: 'response.create', response: { output_modalities: ['audio'] } }));
   }
 
   stop() {
-    this.clearPlaybackQueue();
     try {
-      this.processor?.disconnect();
-      this.stream?.getTracks().forEach((t) => t.stop());
-      this.inputCtx?.close();
-      this.outputCtx?.close();
-      this.ws?.close();
+      this.channel?.close();
+      this.stream?.getTracks().forEach((track) => track.stop());
+      this.peer?.close();
+      if (this.remoteAudio) {
+        this.remoteAudio.pause();
+        this.remoteAudio.srcObject = null;
+      }
     } catch {
-      // ignore cleanup errors
+      // Ignore media cleanup errors.
     }
-    this.ws = null;
-    this.processor = null;
+    this.channel = null;
     this.stream = null;
-    this.inputCtx = null;
-    this.outputCtx = null;
+    this.peer = null;
+    this.remoteAudio = null;
   }
 }
