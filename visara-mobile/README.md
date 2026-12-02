@@ -41,3 +41,31 @@ npm install
 npm run build
 firebase deploy --only functions
 ```
+
+
+## Owner sign-in and push notifications
+
+The mobile app uses the same Firebase Authentication project and Firestore database as the web workspace. Sign in with the same Google owner account.
+
+### Required one-time setup
+
+1. In Firebase Console, open Authentication → Sign-in method and confirm Google is enabled.
+2. In Google Cloud Console for the Firebase project, create an **Android OAuth client** for package name `com.visibyl.visara`. Use the SHA-1 certificate fingerprint from the EAS Android signing credentials. Put the resulting client ID in `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`.
+3. Run `eas login` and `eas init` from this directory to link the app to an Expo/EAS project. Keep the generated `extra.eas.projectId` in app config, or set `EXPO_PUBLIC_EAS_PROJECT_ID` in the build environment.
+4. Configure Android push credentials in EAS: `eas credentials -p android` → Push Notifications → FCM V1. Upload a Firebase service-account JSON for the same Firebase project. Do not commit the private service-account JSON.
+5. Deploy Firestore rules from the repository root using the correct Firebase project/database: `firebase deploy --only firestore:rules`.
+6. Deploy the push/task Cloud Functions from `visara-mobile/functions`: `npm install`, `npm run build`, then `firebase deploy --only functions`. Confirm the functions deploy to the same Firebase project/database used by the web app.
+7. Build an installable Android APK: `eas build --platform android --profile preview`. Install the generated APK on the phone and allow notifications when prompted.
+
+### Runtime behaviour
+
+- The app stores each authenticated phone's Expo push token in the owner's `pushDevices` records.
+- Firestore task changes trigger notifications for tasks entering `completed`, `failed`, or `awaiting_approval`.
+- Tapping a task notification opens the Tasks tab and highlights that task.
+- The Tasks tab listens to the shared Firestore `tasks` collection for live updates.
+
+### Important testing notes
+
+- Push notifications require an installed native development/preview/production build; a browser tab cannot receive Android app push notifications.
+- Android requires the FCM V1 service-account credential in EAS. The Expo project ID and Android OAuth client ID must also be configured before a real APK can be built and tested.
+- The current mobile Leads/WhatsApp/Email/Social modules are navigation placeholders, not full native implementations. The web workspace remains the complete interface for those modules while mobile task sync and notifications are brought online.
