@@ -189,9 +189,9 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div className="w-full max-w-4xl mx-auto space-y-4">
       {/* Left/Main Column: Voice Studio + Conversation History */}
-      <div className="lg:col-span-8 space-y-4">
+      <div className="space-y-4">
         {/* Voice & Gemini Live Control Bar */}
         <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1730] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
