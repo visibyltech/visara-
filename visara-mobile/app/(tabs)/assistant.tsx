@@ -10,6 +10,9 @@ import {
   useColorScheme,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { auth, db } from '../../src/config/firebase';
+import { collection, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { useRouter } from 'expo-router';
 import { VisaraColors } from '../../src/config/theme';
 import { VISARA_BACKEND_URL } from '../../src/config/firebase';
 import {
@@ -20,6 +23,7 @@ import {
 } from '../../src/services/nativeVoice';
 
 export default function AssistantTabScreen() {
+  const router = useRouter();
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   const c = VisaraColors[scheme];
   const [listening, setListening] = useState(false);
@@ -27,35 +31,77 @@ export default function AssistantTabScreen() {
   const [log, setLog] = useState<Array<{ role: string; text: string }>>([]);
 
   const runInstruction = async (text: string) => {
+    const owner = auth.currentUser;
+    if (!owner) {
+      Alert.alert('Sign in required', 'Sign in to your VISARA owner account before assigning tasks.');
+      return;
+    }
     setLog((prev) => [...prev, { role: 'Owner', text }]);
-    const res = await fetch(`${VISARA_BACKEND_URL}/api/ai/orchestrate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ command: text }),
-    });
-    const plan = (await res.json()) as {
-      spokenReply?: string;
-      agentName?: string;
-      requiresApproval?: boolean;
-      actionSummary?: string;
-    };
-    const reply = plan.spokenReply || 'Processed.';
-    setLog((prev) => [...prev, { role: plan.agentName || 'VISARA', text: reply }]);
-    await speakVisaraResponse(reply);
+    try {
+      const res = await fetch(`${VISARA_BACKEND_URL}/api/ai/orchestrate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: text }),
+      });
+      const plan = (await res.json()) as {
+        spokenReply?: string; agentName?: string; taskDescription?: string;
+        actionType?: string; requiresApproval?: boolean; actionSummary?: string;
+        draftBody?: string; error?: string;
+      };
+      if (!res.ok) throw new Error(plan.error || 'VISARA could not process that instruction.');
 
-    if (plan.requiresApproval) {
-      Alert.alert(
-        'Confirm VISARA Action',
-        plan.actionSummary || 'Approve sensitive operation?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Approve',
-            onPress: () =>
-              setLog((prev) => [...prev, { role: 'System', text: 'Owner approved action.' }]),
-          },
-        ]
-      );
+      const workspaceId = `ws_${owner.uid}`.slice(0, 128);
+      const workspaceRef = doc(db, 'workspaces', workspaceId);
+      const workspace = await getDoc(workspaceRef);
+      if (!workspace.exists()) {
+        await setDoc(workspaceRef, {
+          ownerId: owner.uid,
+          ownerEmail: owner.email || '',
+          companyName: 'VISIBYL TECHNOLOGIES',
+          assistantName: 'VISARA',
+          theme: 'dark',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const status = plan.requiresApproval ? 'awaiting_approval' : 'pending';
+      const taskRef = doc(collection(db, 'tasks'));
+      await setDoc(taskRef, {
+        ownerId: owner.uid,
+        workspaceId,
+        description: plan.taskDescription || text.slice(0, 1000),
+        agentName: plan.agentName || 'Personal Assistant Agent',
+        status,
+        requiresApproval: Boolean(plan.requiresApproval),
+        actionType: plan.actionType || 'none',
+        actionSummary: plan.actionSummary || '',
+        resultSummary: plan.draftBody || plan.spokenReply || '',
+        history: [{ at: new Date().toISOString(), status, note: 'Created from VISARA mobile app.' }],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const reply = plan.spokenReply || 'Your instruction has been added to the VISARA Task Center.';
+      setLog((prev) => [...prev, { role: plan.agentName || 'VISARA', text: reply }, { role: 'System', text: `Task saved to your shared workspace · ${status.replace(/_/g, ' ')}` }]);
+      await speakVisaraResponse(reply);
+
+      if (plan.requiresApproval) {
+        Alert.alert(
+          'Approval required',
+          plan.actionSummary || 'This task needs your approval before execution.',
+          [
+            { text: 'Later', style: 'cancel' },
+            { text: 'View task', onPress: () => router.push({ pathname: '/(tabs)/tasks', params: { taskId: taskRef.id } }) },
+          ]
+        );
+      } else {
+        Alert.alert('Task added', 'Your task is now visible in the shared VISARA Task Center.');
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to save this task.';
+      setLog((prev) => [...prev, { role: 'System', text: message }]);
+      Alert.alert('VISARA error', message);
     }
   };
 
