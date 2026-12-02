@@ -90,9 +90,10 @@ export default async function handler(req: any, res: any) {
     if (!raw) throw new Error('Gemini returned an empty response. Please try again.');
     const plan = JSON.parse(raw);
     return res.status(200).json(plan);
-  } catch (error) {
+  } catch (error: any) {
     console.error('VISARA orchestrate failed:', error);
-    const message = error instanceof Error ? error.message : 'VISARA could not process this instruction.';
-    return res.status(502).json({ error: message });
+    const status = Number(error?.status || error?.code || error?.error?.code);
+    if ([429, 500, 502, 503, 504].includes(status)) return res.status(503).json({ error: "VISARA's AI service is temporarily busy. Please try again in a moment. Your message has not been lost." });
+    return res.status(502).json({ error: 'VISARA could not process that message just now. Please try again.' });
   }
 }
