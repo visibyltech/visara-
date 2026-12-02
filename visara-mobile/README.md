@@ -50,12 +50,13 @@ The mobile app uses the same Firebase Authentication project and Firestore datab
 ### Required one-time setup
 
 1. In Firebase Console, open Authentication → Sign-in method and confirm Google is enabled.
-2. In Google Cloud Console for the Firebase project, create an **Android OAuth client** for package name `com.visibyl.visara`. Use the SHA-1 certificate fingerprint from the EAS Android signing credentials. Put the resulting client ID in `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`.
-3. Run `eas login` and `eas init` from this directory to link the app to an Expo/EAS project. Keep the generated `extra.eas.projectId` in app config, or set `EXPO_PUBLIC_EAS_PROJECT_ID` in the build environment.
-4. Configure Android push credentials in EAS: `eas credentials -p android` → Push Notifications → FCM V1. Upload a Firebase service-account JSON for the same Firebase project. Do not commit the private service-account JSON.
-5. Deploy Firestore rules from the repository root using the correct Firebase project/database: `firebase deploy --only firestore:rules`.
-6. Build and deploy the push/task Cloud Functions: run `cd visara-mobile/functions && npm install && npm run build`, return to the repository root with `cd ../..`, then run `firebase deploy --only functions`. Confirm the functions deploy to the same Firebase project/database used by the web app. Cloud Functions deployment requires the Firebase project to have billing enabled (Blaze); usage may remain within no-cost quotas, but billing must be attached.
-7. Build an installable Android APK: `eas build --platform android --profile preview`. Install the generated APK on the phone and allow notifications when prompted.
+2. Run `eas login` and `eas init` from this directory to link the app to an Expo/EAS project. Keep the generated `extra.eas.projectId` in app config.
+3. Run `eas credentials -p android` to create or inspect the Android signing key. Copy its SHA-1 fingerprint.
+4. In Google Cloud Console for the Firebase project, create an **Android OAuth client** for package name `com.visibyl.visara` using that SHA-1. Put the resulting client ID in `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` in the local `.env` file or EAS build environment.
+5. Configure Android push credentials in EAS: `eas credentials -p android` → Push Notifications → FCM V1. Upload a Firebase service-account JSON for the same Firebase project. Do not commit the private service-account JSON.
+6. Deploy Firestore rules from the repository root: `firebase deploy --only firestore:rules`.
+7. Build and deploy the push/task Cloud Functions: run `cd visara-mobile/functions && npm install && npm run build`, return to the repository root with `cd ../..`, then run `firebase deploy --only functions`. Cloud Functions deployment requires the Firebase project to be on the Blaze plan with a billing account attached. Cloud Functions has a no-cost usage quota, but usage above it and some build/storage resources can incur charges; set budget alerts before enabling billing.
+8. Build an installable Android APK: `eas build --platform android --profile preview`. Install the generated APK on the phone and allow notifications when prompted.
 
 ### Runtime behaviour
 
