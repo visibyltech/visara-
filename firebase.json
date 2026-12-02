@@ -1,14 +1,5 @@
 {
-  "firestore": [
-    {
-      "database": "ai-studio-b8862111-7079-4265-8b17-82d5d04da21e",
-      "rules": "firestore.rules"
-    }
-  ],
-  "functions": [
-    {
-      "source": "visara-mobile/functions",
-      "codebase": "default"
-    }
-  ]
+  "firestore": {
+    "rules": "firestore.rules"
+  }
 }
