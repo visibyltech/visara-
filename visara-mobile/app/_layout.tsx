@@ -3,7 +3,7 @@ import { useColorScheme, ActivityIndicator, View } from 'react-native';
 import { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '../src/config/firebase';
 import { registerPushAndBackgroundTasks } from '../src/services/backgroundTasks';
 import { VisaraColors } from '../src/config/theme';
