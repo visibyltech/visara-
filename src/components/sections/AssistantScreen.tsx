@@ -374,7 +374,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
                           ) : (
                             <>
                               <button disabled={busyMessageId === m.id} onClick={async () => { setBusyMessageId(m.id); setVoiceError(null); try { await playVisaraTts(m.content); } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Voice playback failed.'); } finally { setBusyMessageId(null); } }} className="text-[11px] text-blue-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 disabled:opacity-50">
-                                <Volume2 className="w-3 h-3" /><span>{busyMessageId === m.id ? 'Preparing voice…' : 'Replay Voice'}</span>
+                                <Volume2 className="w-3 h-3" /><span>{busyMessageId === m.id ? 'Preparing voice…' : 'Play Voice'}</span>
                               </button>
                               <button onClick={async () => { setRatedMessages((previous) => ({ ...previous, [m.id]: 'positive' })); await onRateResponse(m.id, 'positive'); }} aria-label="Good response" className={`text-[11px] inline-flex items-center gap-1 ${ratedMessages[m.id] === 'positive' ? 'text-emerald-600' : 'text-slate-500'}`}><ThumbsUp className="h-3.5 w-3.5" /> Helpful</button>
                               <button onClick={async () => { setRatedMessages((previous) => ({ ...previous, [m.id]: 'negative' })); await onRateResponse(m.id, 'negative'); }} aria-label="Poor response" className={`text-[11px] inline-flex items-center gap-1 ${ratedMessages[m.id] === 'negative' ? 'text-rose-600' : 'text-slate-500'}`}><ThumbsDown className="h-3.5 w-3.5" /> Not helpful</button>
