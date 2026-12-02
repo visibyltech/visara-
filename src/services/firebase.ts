@@ -74,7 +74,11 @@ export function handleFirestoreError(
     path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const code = (error as { code?: string } | null)?.code;
+  if (code === 'permission-denied') {
+    throw new Error('You are signed in, but Firestore denied access to your workspace. Please publish the latest Firestore rules, then sign in again.');
+  }
+  throw new Error(error instanceof Error ? error.message : 'A Firestore operation failed. Please try again.');
 }
 
 async function testConnection() {
