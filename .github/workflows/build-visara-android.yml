@@ -1,0 +1,68 @@
+name: Build VISARA Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "visara-mobile/**"
+      - ".github/workflows/build-visara-android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-apk:
+    name: Build installable Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
+      - name: Install dependencies
+        working-directory: visara-mobile
+        run: npm install --no-audit --no-fund
+
+      - name: Align Expo packages with SDK
+        working-directory: visara-mobile
+        run: npx expo install --fix
+
+      - name: Verify Expo project configuration
+        working-directory: visara-mobile
+        run: npx expo-doctor
+
+      - name: Generate clean Android project
+        working-directory: visara-mobile
+        run: npx expo prebuild --clean --platform android
+
+      - name: Build debug APK
+        working-directory: visara-mobile/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VISARA-Android-APK
+          path: visara-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

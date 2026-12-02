@@ -1,32 +1,53 @@
 import * as Notifications from 'expo-notifications';
-import * as TaskManager from 'expo-task-manager';
-import * as BackgroundFetch from 'expo-background-fetch';
-import { VISARA_BACKEND_URL } from '../config/firebase';
+import * as Crypto from 'expo-crypto';
+import { Platform } from 'react-native';
+import Constants from 'expo-constants';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { db } from '../config/firebase';
 
-export const VISARA_BACKGROUND_SYNC_TASK = 'VISARA_BACKGROUND_SYNC_TASK';
-
-TaskManager.defineTask(VISARA_BACKGROUND_SYNC_TASK, async () => {
-  try {
-    const res = await fetch(`${VISARA_BACKEND_URL}/api/integrations/status`);
-    if (res.ok) {
-      return BackgroundFetch.BackgroundFetchResult.NewData;
-    }
-    return BackgroundFetch.BackgroundFetchResult.NoData;
-  } catch {
-    return BackgroundFetch.BackgroundFetchResult.Failed;
+export async function registerPushAndBackgroundTasks(ownerId: string): Promise<string | null> {
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('task-updates', {
+      name: 'Task updates',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: '#2563EB',
+      sound: 'default',
+    });
   }
-});
 
-export async function registerPushAndBackgroundTasks(): Promise<string | null> {
-  await BackgroundFetch.registerTaskAsync(VISARA_BACKGROUND_SYNC_TASK, {
-    minimumInterval: 15 * 60,
-    stopOnTerminate: false,
-    startOnBoot: true,
-  }).catch(() => {});
+  const current = await Notifications.getPermissionsAsync();
+  const permission = current.granted ? current : await Notifications.requestPermissionsAsync();
+  if (!permission.granted) return null;
 
-  const { status } = await Notifications.requestPermissionsAsync();
-  if (status !== 'granted') return null;
+  const projectId =
+    Constants.easConfig?.projectId ||
+    Constants.expoConfig?.extra?.eas?.projectId ||
+    process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+  if (!projectId) {
+    console.warn('VISARA push setup: EAS project ID is not configured.');
+    return null;
+  }
 
-  const tokenData = await Notifications.getExpoPushTokenAsync().catch(() => null);
-  return tokenData?.data || null;
+  const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+  const tokenHash = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, token);
+  const deviceRef = doc(db, 'pushDevices', `${ownerId}_${tokenHash}`);
+  const existingDevice = await getDoc(deviceRef);
+  if (existingDevice.exists()) {
+    await updateDoc(deviceRef, {
+      expoPushToken: token,
+      platform: Platform.OS,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    await setDoc(deviceRef, {
+      ownerId,
+      expoPushToken: token,
+      platform: Platform.OS,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  return token;
 }

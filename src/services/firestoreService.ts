@@ -45,21 +45,31 @@ export function makeId(prefix: string): string {
 export async function ensureOwnerWorkspace(ownerId: string, ownerEmail: string): Promise<WorkspaceDoc> {
   const wsId = `ws_${ownerId}`.slice(0, 128);
   const ref = doc(db, 'workspaces', wsId);
+  const payload = {
+    ownerId,
+    ownerEmail: clamp(ownerEmail, 200),
+    companyName: 'VISIBYL TECHNOLOGIES',
+    assistantName: 'VISARA',
+    theme: 'dark' as const,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
   try {
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      const data = snap.data() as Omit<WorkspaceDoc, 'id'>;
-      return { id: snap.id, ...data };
+    // First try to load the existing workspace.
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        const data = snap.data() as Omit<WorkspaceDoc, 'id'>;
+        return { id: snap.id, ...data };
+      }
+    } catch (readError) {
+      // Older published rules may deny a read of a not-yet-created document.
+      // Try the owner-scoped create rule below; never silently stop after login.
+      console.warn('Workspace lookup failed; attempting owner workspace creation:', readError);
     }
-    const payload = {
-      ownerId,
-      ownerEmail: clamp(ownerEmail, 200),
-      companyName: 'VISIBYL TECHNOLOGIES',
-      assistantName: 'VISARA',
-      theme: 'dark' as const,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
+
+    // If no workspace exists, create it. Firestore rules validate ownerId == auth.uid.
     await setDoc(ref, payload);
     return {
       id: wsId,

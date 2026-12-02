@@ -3,6 +3,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
   type User,
@@ -72,7 +74,11 @@ export function handleFirestoreError(
     path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const code = (error as { code?: string } | null)?.code;
+  if (code === 'permission-denied') {
+    throw new Error('You are signed in, but Firestore denied access to your workspace. Please publish the latest Firestore rules, then sign in again.');
+  }
+  throw new Error(error instanceof Error ? error.message : 'A Firestore operation failed. Please try again.');
 }
 
 async function testConnection() {
@@ -85,6 +91,21 @@ async function testConnection() {
   }
 }
 testConnection();
+
+export async function createVisaraAccount(email: string, password: string): Promise<User> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail || password.length < 6) {
+    throw new Error('Enter a valid email address and a password of at least 6 characters.');
+  }
+  const result = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
+  return result.user;
+}
+
+export async function signInOwnerWithPassword(email: string, password: string): Promise<User> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const result = await signInWithEmailAndPassword(auth, normalizedEmail, password);
+  return result.user;
+}
 
 export async function signInOwnerWithGoogle(requestGmailScopes = false): Promise<{
   user: User;

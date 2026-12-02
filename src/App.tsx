@@ -57,6 +57,7 @@ import type {
   OrchestratorPlan,
 } from './types/visara';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { InstallPrompt } from './components/InstallPrompt';
 import { AuthGate } from './components/AuthGate';
 import { ConfirmationModal, type PendingConfirmation } from './components/ConfirmationModal';
 import { HomeDashboard } from './components/sections/HomeDashboard';
@@ -91,6 +92,7 @@ function VisaraAppShell() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [workspaceLoadingError, setWorkspaceLoadingError] = useState<string | null>(null);
   const [gmailToken, setGmailToken] = useState<string | null>(null);
 
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
@@ -135,15 +137,6 @@ function VisaraAppShell() {
   // Auth listener & single-owner verification
   useEffect(() => {
     const unsub = subscribeAuthState(async (u) => {
-      if (u && integrations?.ownerAllowlist && u.email !== integrations.ownerAllowlist) {
-        setAuthError(
-          `Private Owner Workspace: ${u.email} is not authorized. Only ${integrations.ownerAllowlist} may sign in.`
-        );
-        await signOutOwner();
-        setUser(null);
-        setAuthReady(true);
-        return;
-      }
       setAuthError(null);
       setUser(u);
       setGmailToken(getCachedGmailToken());
@@ -159,6 +152,7 @@ function VisaraAppShell() {
       return;
     }
     let unsubs: Array<() => void> = [];
+    setWorkspaceLoadingError(null);
     ensureOwnerWorkspace(user.uid, user.email || 'owner@visibyl.local').then((ws) => {
       setWorkspace(ws);
       if (ws.theme === 'light' || ws.theme === 'dark') {
@@ -179,6 +173,9 @@ function VisaraAppShell() {
         subscribeOwnerCollection<ActivityLogDoc>('activityLogs', user.uid, setActivityLogs),
         subscribeOwnerCollection<IntegrationAccountDoc>('integrationAccounts', user.uid, setIntegrationAccounts),
       ];
+    }).catch((err) => {
+      console.error('VISARA workspace initialization failed:', err);
+      setWorkspaceLoadingError(err instanceof Error ? err.message : 'Could not load your workspace. Please try again.');
     });
     return () => {
       unsubs.forEach((fn) => fn());
@@ -485,8 +482,8 @@ function VisaraAppShell() {
       <AuthGate
         theme={theme}
         onToggleTheme={handleToggleTheme}
-        ownerAllowlist={integrations?.ownerAllowlist || null}
-        authError={authError}
+        ownerAllowlist={null}
+        authError={workspaceLoadingError || authError}
         onSignedIn={(token) => setGmailToken(token)}
       />
     );
@@ -833,6 +830,7 @@ function VisaraAppShell() {
 export default function App() {
   return (
     <ErrorBoundary>
+      <InstallPrompt />
       <VisaraAppShell />
     </ErrorBoundary>
   );

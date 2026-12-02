@@ -18,6 +18,7 @@ export default function TabsLayout() {
           height: 64,
           paddingBottom: 8,
         },
+        headerShown: false,
         headerStyle: { backgroundColor: colors.navy },
         headerTintColor: '#FFFFFF',
       }}

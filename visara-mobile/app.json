@@ -19,7 +19,11 @@
       "buildNumber": "1",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "VISARA requires microphone access for voice commands and real-time Gemini Live executive conversations.",
-        "UIBackgroundModes": ["audio", "fetch", "remote-notification"]
+        "UIBackgroundModes": [
+          "audio",
+          "fetch",
+          "remote-notification"
+        ]
       }
     },
     "android": {
@@ -47,7 +51,8 @@
         "expo-notifications",
         {
           "icon": "./assets/visara-logo.png",
-          "color": "#2563EB"
+          "color": "#2563EB",
+          "defaultChannel": "task-updates"
         }
       ]
     ],
