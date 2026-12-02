@@ -2,7 +2,7 @@ import * as Notifications from 'expo-notifications';
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
 
 export async function registerPushAndBackgroundTasks(ownerId: string): Promise<string | null> {
@@ -31,13 +31,23 @@ export async function registerPushAndBackgroundTasks(ownerId: string): Promise<s
 
   const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
   const tokenHash = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, token);
-  await setDoc(doc(db, 'pushDevices', `${ownerId}_${tokenHash}`), {
-    ownerId,
-    expoPushToken: token,
-    platform: Platform.OS,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  }, { merge: true });
+  const deviceRef = doc(db, 'pushDevices', `${ownerId}_${tokenHash}`);
+  const existingDevice = await getDoc(deviceRef);
+  if (existingDevice.exists()) {
+    await updateDoc(deviceRef, {
+      expoPushToken: token,
+      platform: Platform.OS,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    await setDoc(deviceRef, {
+      ownerId,
+      expoPushToken: token,
+      platform: Platform.OS,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
 
   return token;
 }
