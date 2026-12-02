@@ -434,6 +434,22 @@ function VisaraAppShell() {
           },
         });
       }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'VISARA could not reach its AI service. Please try again.';
+      try {
+        await createAssistantMessage({
+          ownerId: user.uid,
+          workspaceId: workspace.id,
+          role: 'visara',
+          content: `I couldn't complete that request. ${message}`,
+          agentUsed: 'VISARA System',
+          inputMode: mode,
+        });
+      } catch (saveError) {
+        console.error('Could not save VISARA error message:', saveError);
+        setWorkspaceLoadingError(message);
+      }
+      console.error('VISARA instruction failed:', err);
     } finally {
       setIsOrchestrating(false);
     }
