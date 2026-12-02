@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Home,
   Mic,
@@ -74,6 +74,7 @@ import { ReportsScreen } from './components/sections/ReportsScreen';
 import { IntegrationsScreen } from './components/sections/IntegrationsScreen';
 import { SettingsScreen } from './components/sections/SettingsScreen';
 
+function timestampMs(value:any):number{if(value&&typeof value.toMillis==='function')return value.toMillis();if(value?.seconds)return value.seconds*1000;const n=value?new Date(value).getTime():0;return Number.isFinite(n)?n:0;}
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: React.ReactNode }> = [
   { id: 'home', label: 'Home', icon: <Home className="w-4 h-4" /> },
   { id: 'assistant', label: 'AI Assistant', icon: <Mic className="w-4 h-4" /> },
@@ -98,6 +99,7 @@ function VisaraAppShell() {
 
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [activeNav, setActiveNav] = useState<NavSection>('home');
+  const [selectedChatId,setSelectedChatId]=useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [isOrchestrating, setIsOrchestrating] = useState(false);
@@ -182,6 +184,13 @@ function VisaraAppShell() {
       unsubs.forEach((fn) => fn());
     };
   }, [user]);
+
+  const chatMarkers=useMemo(()=>activityLogs.filter(l=>l.action==='ASSISTANT_NEW_CHAT'&&l.targetId).sort((a,b)=>timestampMs(a.createdAt)-timestampMs(b.createdAt)),[activityLogs]);
+  const chatSessions=useMemo(()=>{const ranges:Array<{id:string;start:number;end:number}>=[{id:'legacy',start:0,end:chatMarkers.length?timestampMs(chatMarkers[0].createdAt):Number.POSITIVE_INFINITY}];chatMarkers.forEach((m,i)=>ranges.push({id:m.targetId as string,start:timestampMs(m.createdAt),end:chatMarkers[i+1]?timestampMs(chatMarkers[i+1].createdAt):Number.POSITIVE_INFINITY}));return ranges.map(r=>{const first=[...assistantMessages].sort((a,b)=>timestampMs(a.createdAt)-timestampMs(b.createdAt)).find(m=>timestampMs(m.createdAt)>=r.start&&timestampMs(m.createdAt)<r.end&&m.role==='owner');return{id:r.id,title:first?.content?.slice(0,58)||(r.id==='legacy'?'Earlier chats':'New chat'),start:r.start,end:r.end};}).filter(r=>r.id!=='legacy'||assistantMessages.some(m=>timestampMs(m.createdAt)<r.end));},[chatMarkers,assistantMessages]);
+  const activeChatId=selectedChatId||chatSessions[chatSessions.length-1]?.id||'legacy';const activeSession=chatSessions.find(c=>c.id===activeChatId);
+  const visibleAssistantMessages=assistantMessages.filter(m=>{const t=timestampMs(m.createdAt);return activeSession?t>=activeSession.start&&t<activeSession.end:true;});
+  const responseRatings=useMemo(()=>{const out:Record<string,'positive'|'negative'>={};activityLogs.filter(l=>l.action==='ASSISTANT_RESPONSE_RATED'&&l.targetId).forEach(l=>{if(l.details==='positive'||l.details==='negative')out[l.targetId!]=l.details;});return out;},[activityLogs]);
+  const handleStartNewChat=async()=>{if(!user||!workspace)return;const id='chat_'+Date.now().toString(36);await handleLog('ASSISTANT_NEW_CHAT','assistant_chat',id,'New chat');setSelectedChatId(id);setActiveNav('assistant');};
 
   const handleToggleTheme = async () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -692,13 +701,19 @@ function VisaraAppShell() {
               isBusy={isOrchestrating}
               onNavigate={setActiveNav}
               onStartVoiceAssistant={() => setActiveNav('assistant')}
+              onStartNewChat={handleStartNewChat}
               onQuickCommand={(cmd) => handleInstruction(cmd, 'text')}
             />
           )}
 
           {activeNav === 'assistant' && (
             <AssistantScreen
-              messages={assistantMessages}
+              messages={visibleAssistantMessages}
+              chatSessions={chatSessions}
+              activeChatId={activeChatId}
+              responseRatings={responseRatings}
+              onNewChat={handleStartNewChat}
+              onSelectChat={setSelectedChatId}
               tasks={tasks}
               isBusy={isOrchestrating}
               autoSpeak={autoSpeak}
