@@ -4,16 +4,19 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feature/mobile-login-push-sync
+      - main
     paths:
       - "visara-mobile/**"
       - ".github/workflows/build-visara-android.yml"
+
+permissions:
+  contents: read
 
 jobs:
   build-android-apk:
     name: Build installable Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -32,21 +35,29 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
 
-      - name: Install JavaScript dependencies
+      - name: Install dependencies
         working-directory: visara-mobile
         run: npm install --no-audit --no-fund
 
-      - name: Generate native Android project
+      - name: Align Expo packages with SDK
         working-directory: visara-mobile
-        run: npx expo prebuild --platform android --non-interactive
+        run: npx expo install --fix
+
+      - name: Verify Expo project configuration
+        working-directory: visara-mobile
+        run: npx expo-doctor
+
+      - name: Generate clean Android project
+        working-directory: visara-mobile
+        run: npx expo prebuild --clean --platform android
 
       - name: Build debug APK
         working-directory: visara-mobile/android
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
