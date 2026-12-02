@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
   type User,
@@ -85,6 +86,13 @@ async function testConnection() {
   }
 }
 testConnection();
+
+export async function signInOwnerWithPassword(email: string, password: string): Promise<User> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (normalizedEmail !== 'visibyl.biz@gmail.com') throw new Error('This email is not authorized for the VISARA owner workspace.');
+  const result = await signInWithEmailAndPassword(auth, normalizedEmail, password);
+  return result.user;
+}
 
 export async function signInOwnerWithGoogle(requestGmailScopes = false): Promise<{
   user: User;
