@@ -477,15 +477,27 @@ function VisaraAppShell() {
     );
   }
 
-  if (!user || !workspace) {
+  if (!user) {
     return (
       <AuthGate
         theme={theme}
         onToggleTheme={handleToggleTheme}
         ownerAllowlist={null}
-        authError={workspaceLoadingError || authError}
+        authError={authError}
         onSignedIn={(token) => setGmailToken(token)}
       />
+    );
+  }
+
+  // A restored Firebase session can be ready before its Firestore workspace.
+  // Keep the authenticated user on a neutral loading screen instead of briefly
+  // showing the sign-in form while the workspace is being restored.
+  if (!workspace) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-[#050D1E] text-sm text-slate-500 dark:text-slate-400">
+        <div className="h-8 w-8 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+        <span>{workspaceLoadingError || 'Loading your VISARA workspace…'}</span>
+      </div>
     );
   }
 
