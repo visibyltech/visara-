@@ -18,6 +18,8 @@ npx expo start
 ```
 
 ### 2. Build Android APK (Direct Installation) & Android AAB (Google Play)
+
+The APK is a separate native build; deploying the web project to Vercel does not create or install an APK. Run the EAS command below and download the APK from the EAS build page when the build finishes.
 ```bash
 npm install -g eas-cli
 eas login
@@ -29,8 +31,11 @@ eas build --platform android --profile production
 ```
 
 ### 3. Build iOS IPA & Submit to TestFlight
+
+An iOS internal build is configured for registered test devices; the production profile creates a store-distribution build. iPhone installation is not the same as Android APK sideloading: use registered-device installation or TestFlight/App Store.
 ```bash
-eas build --platform ios --profile production
+eas build --platform ios --profile preview  # internal test build for registered iPhones
+eas build --platform ios --profile production  # App Store distribution
 eas submit --platform ios --latest
 ```
 
