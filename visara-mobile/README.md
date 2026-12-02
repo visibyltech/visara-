@@ -1,4 +1,4 @@
-# VISARA Native Mobile App (React Native + Expo + EAS + Firebase Cloud Functions)
+# VISARA Native Mobile App (React Native + Expo + EAS + Firebase)
 
 Created by **VISIBYL TECHNOLOGIES**.
 
@@ -6,7 +6,7 @@ Created by **VISIBYL TECHNOLOGIES**.
 - **Framework**: React Native + Expo SDK 52 + Expo Router + TypeScript
 - **AI Core**: Backend Express + Gemini 4 Hydrogen Orchestrator + Gemini Live (`gemini-3.8-live`) + Gemini Transcription & TTS
 - **Persistence & Security**: Firebase Authentication + Cloud Firestore (shared schema & hardened `firestore.rules`)
-- **24/7 Background Automation**: Firebase Cloud Functions v2 (`visara-mobile/functions/src/index.ts`) — continues running follow-ups, scheduled posts, and WhatsApp webhooks even when your phone is turned off.
+- **Backend / Notifications**: The project is configured for Firebase Spark. Server-side Cloud Functions are not deployable on Spark, so automated push notifications triggered by Firestore events are not active in this setup.
 
 ## Next Build & Deployment Steps
 
@@ -34,13 +34,9 @@ eas build --platform ios --profile production
 eas submit --platform ios --latest
 ```
 
-### 4. Deploy Persistent Background Automation (Firebase Cloud Functions)
-```bash
-cd visara-mobile/functions
-npm install
-npm run build
-firebase deploy --only functions
-```
+### 4. Firebase Spark plan limitations
+
+This project uses the dedicated Firebase project `visara-986d0` and the default Firestore database. Cloud Functions are intentionally not included in the Firebase CLI deployment configuration because deploying them requires the Blaze plan. Firestore live listeners and Firebase Authentication can still be used on Spark. Server-triggered push notifications and scheduled background jobs need a separate backend that supports your free-tier constraints; they are not enabled by this Firebase-only setup.
 
 
 ## Owner sign-in and push notifications
@@ -61,7 +57,7 @@ The mobile app uses the same Firebase Authentication project and Firestore datab
 ### Runtime behaviour
 
 - The app stores each authenticated phone's Expo push token in the owner's `pushDevices` records.
-- Firestore task changes trigger notifications for tasks entering `completed`, `failed`, or `awaiting_approval`.
+- The Tasks tab listens to Firestore for live updates. Server-triggered push notifications are not active while using Spark without a separate backend.
 - Tapping a task notification opens the Tasks tab and highlights that task.
 - The Tasks tab listens to the shared Firestore `tasks` collection for live updates.
 
