@@ -96,11 +96,9 @@ app.get('/api/integrations/status', (_req, res) => {
 
 // 2. Central AI Multi-Agent Orchestrator
 app.post('/api/ai/orchestrate', async (req, res) => {
-  const ai = getGeminiClient();
-  if (!ai) {
-    res.status(503).json({
-      error: 'Gemini API key is not configured. Add GEMINI_API_KEY in Settings > Secrets.',
-    });
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    res.status(503).json({ error: 'OpenAI API key is not configured. Add OPENAI_API_KEY in Vercel Environment Variables and redeploy.' });
     return;
   }
 
@@ -110,18 +108,17 @@ app.post('/api/ai/orchestrate', async (req, res) => {
     knowledgeContext = [],
     paymentProfiles = [],
     integrationsStatus = {},
+    imageDataUrl,
   } = req.body as {
     command: string;
     history?: Array<{ role: string; content: string }>;
     knowledgeContext?: Array<{ title: string; category: string; content: string }>;
     paymentProfiles?: Array<{
-      businessName: string;
-      bankName: string;
-      accountNumber: string;
-      accountName: string;
-      instructions: string;
+      businessName: string; bankName: string; accountNumber: string;
+      accountName: string; instructions: string;
     }>;
     integrationsStatus?: Record<string, unknown>;
+    imageDataUrl?: string;
   };
 
   if (!command || typeof command !== 'string') {
@@ -132,121 +129,98 @@ app.post('/api/ai/orchestrate', async (req, res) => {
   try {
     const contextBlock = [
       knowledgeContext.length > 0
-        ? `KNOWLEDGE BASE:\n${knowledgeContext
-            .slice(0, 12)
-            .map((k) => `[${k.category}] ${k.title}: ${k.content}`)
-            .join('\n')}`
+        ? `KNOWLEDGE BASE:\n${knowledgeContext.slice(0, 12).map((k) => `[${k.category}] ${k.title}: ${k.content}`).join('\n')}`
         : 'KNOWLEDGE BASE: No entries saved yet.',
       paymentProfiles.length > 0
-        ? `VERIFIED PAYMENT PROFILES:\n${paymentProfiles
-            .map(
-              (p) =>
-                `${p.businessName} | Bank: ${p.bankName} | Account: ${p.accountNumber} (${p.accountName}) | Instructions: ${p.instructions}`
-            )
-            .join('\n')}`
+        ? `VERIFIED PAYMENT PROFILES:\n${paymentProfiles.map((p) =>
+            `${p.businessName} | Bank: ${p.bankName} | Account: ${p.accountNumber} (${p.accountName}) | Instructions: ${p.instructions}`
+          ).join('\n')}`
         : 'VERIFIED PAYMENT PROFILES: None configured yet. Never invent account numbers.',
       `INTEGRATION STATUS: ${JSON.stringify(integrationsStatus)}`,
       history.length > 0
-        ? `RECENT CONVERSATION:\n${history
-            .slice(-6)
-            .map((h) => `${h.role.toUpperCase()}: ${h.content}`)
-            .join('\n')}`
+        ? `RECENT CONVERSATION:\n${history.slice(-8).map((h) => `${h.role.toUpperCase()}: ${h.content}`).join('\n')}`
         : '',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
+    ].filter(Boolean).join('\n\n');
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: `${contextBlock}\n\nOWNER INSTRUCTION: "${command}"`,
-      config: {
-        systemInstruction: `${VISARA_SYSTEM_PROMPT}
-Analyze the owner's instruction and return a structured JSON execution plan.`,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            spokenReply: {
-              type: Type.STRING,
-              description:
-                'Natural, executive spoken response from VISARA (2-4 concise sentences).',
-            },
-            agentName: {
-              type: Type.STRING,
-              enum: [...VISARA_AGENTS],
-              description: 'Which of the 8 specialized agents handles this request.',
-            },
-            taskDescription: {
-              type: Type.STRING,
-              description: 'Short clear title for the task record.',
-            },
-            actionType: {
-              type: Type.STRING,
-              enum: [
-                'none',
-                'lead_discovery',
-                'draft_email',
-                'send_email',
-                'whatsapp_reply',
-                'social_post',
-                'schedule_followup',
-                'prepare_payment_instructions',
-                'research_summary',
-                'create_task',
-              ],
-            },
-            requiresApproval: {
-              type: Type.BOOLEAN,
-              description:
-                'True for any external communication, publishing, campaign, or payment dispatch.',
-            },
-            actionSummary: {
-              type: Type.STRING,
-              description: 'Human-readable summary of what will happen if approved.',
-            },
-            searchQuery: {
-              type: Type.STRING,
-              description: 'For lead_discovery: e.g. "electronics businesses in Lagos".',
-            },
-            targetRecipient: {
-              type: Type.STRING,
-              description: 'Email address, contact name, or social profile if applicable.',
-            },
-            draftSubject: {
-              type: Type.STRING,
-              description: 'Subject line if drafting an email.',
-            },
-            draftBody: {
-              type: Type.STRING,
-              description: 'Prepared message, email body, or social media caption.',
-            },
-            platform: {
-              type: Type.STRING,
-              description: 'instagram, facebook, whatsapp, or email if applicable.',
-            },
-            dueInHours: {
-              type: Type.NUMBER,
-              description: 'For followups or scheduled tasks, hours from now.',
-            },
-          },
-          required: [
-            'spokenReply',
-            'agentName',
-            'taskDescription',
-            'actionType',
-            'requiresApproval',
-            'actionSummary',
-          ],
+    const userContent: Array<Record<string, unknown>> = [
+      { type: 'input_text', text: `${contextBlock}\n\nOWNER INSTRUCTION: ${command}` },
+    ];
+    if (typeof imageDataUrl === 'string' && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(imageDataUrl)) {
+      userContent.push({ type: 'input_image', image_url: imageDataUrl });
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45000);
+    let response: Response;
+    try {
+      response = await fetch('https://api.openai.com/v1/responses', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
         },
-      },
-    });
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: process.env.OPENAI_MODEL || 'gpt-6-luna',
+          instructions: `${VISARA_SYSTEM_PROMPT}
+Analyze the owner's instruction and return ONLY a valid JSON object with these fields:
+spokenReply (string, concise natural answer), agentName (one of: ${VISARA_AGENTS.join(', ')}),
+taskDescription (string), actionType (one of: none, lead_discovery, draft_email, send_email, whatsapp_reply, social_post, schedule_followup, prepare_payment_instructions, research_summary, create_task),
+requiresApproval (boolean), actionSummary (string), searchQuery (string), targetRecipient (string),
+draftSubject (string), draftBody (string), platform (string), dueInHours (number).
+For ordinary questions use actionType "none" and requiresApproval false. Require approval for all external communication, publishing, campaigns, and payment dispatch. Never claim an integration action has happened unless the app actually executed it. Include every field; use empty strings or 0 when not applicable.`,
+          input: [{ role: 'user', content: userContent }],
+          text: { format: { type: 'json_object' } },
+          max_output_tokens: 1200,
+        }),
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
 
-    const parsed = JSON.parse((response.text || '{}').trim());
-    res.json(parsed);
+    const data = await response.json() as {
+      output_text?: string;
+      output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+      error?: { message?: string; type?: string };
+    };
+    if (!response.ok) {
+      console.error('OpenAI API error:', response.status, data.error?.type || 'unknown');
+      res.status(response.status >= 500 ? 502 : response.status).json({
+        error: data.error?.message || 'OpenAI could not process this request.',
+      });
+      return;
+    }
+
+    const outputText = data.output_text || data.output
+      ?.flatMap((item) => item.content || [])
+      .find((item) => item.type === 'output_text')?.text || '';
+    const parsed = JSON.parse(outputText.trim());
+    const allowedAgents = new Set<string>(VISARA_AGENTS);
+    const allowedActions = new Set([
+      'none', 'lead_discovery', 'draft_email', 'send_email', 'whatsapp_reply',
+      'social_post', 'schedule_followup', 'prepare_payment_instructions',
+      'research_summary', 'create_task',
+    ]);
+    res.json({
+      spokenReply: typeof parsed.spokenReply === 'string' ? parsed.spokenReply : 'I have processed your request.',
+      agentName: allowedAgents.has(parsed.agentName) ? parsed.agentName : 'Personal Assistant Agent',
+      taskDescription: typeof parsed.taskDescription === 'string' ? parsed.taskDescription : command.slice(0, 120),
+      actionType: allowedActions.has(parsed.actionType) ? parsed.actionType : 'none',
+      requiresApproval: parsed.requiresApproval === true,
+      actionSummary: typeof parsed.actionSummary === 'string' ? parsed.actionSummary : '',
+      searchQuery: typeof parsed.searchQuery === 'string' ? parsed.searchQuery : '',
+      targetRecipient: typeof parsed.targetRecipient === 'string' ? parsed.targetRecipient : '',
+      draftSubject: typeof parsed.draftSubject === 'string' ? parsed.draftSubject : '',
+      draftBody: typeof parsed.draftBody === 'string' ? parsed.draftBody : '',
+      platform: typeof parsed.platform === 'string' ? parsed.platform : '',
+      dueInHours: typeof parsed.dueInHours === 'number' ? parsed.dueInHours : 0,
+    });
   } catch (err) {
-    console.error('Orchestrate error:', err);
-    res.status(500).json({
-      error: err instanceof Error ? err.message : 'Failed to orchestrate instruction.',
+    console.error('OpenAI orchestration failed:', err);
+    res.status(err instanceof Error && err.name === 'AbortError' ? 504 : 502).json({
+      error: err instanceof Error && err.name === 'AbortError'
+        ? 'OpenAI request timed out. Please try again.'
+        : err instanceof Error ? err.message : 'Failed to process instruction with OpenAI.',
     });
   }
 });
