@@ -297,7 +297,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
         </section>
 
         {/* Conversation History */}
-        <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1730] flex flex-col h-[460px]">
+        <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1730] flex flex-col h-[min(68vh,720px)] min-h-[420px]">
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
             {messages.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center space-y-2 text-sm text-slate-500 dark:text-slate-400">
@@ -327,7 +327,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2 text-[11px] opacity-75">
-                        <span>{m.role === 'owner' ? 'Owner' : 'VISARA'}</span>
+                        <span>{m.role === 'owner' ? 'Boss' : 'VISARA'}</span>
                         {m.agentUsed && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -383,73 +383,4 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
         </section>
       </div>
 
-      {/* Right Column: Active Task Progress & 8 Specialized Agents */}
-      <aside className="lg:col-span-4 space-y-6">
-        <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1730] p-5 space-y-4">
-          <h2 className="font-display text-base font-bold text-[#0B1B3A] dark:text-white">
-            Active Task Execution
-          </h2>
-          {activeTasks.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              No active or pending approvals right now.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {activeTasks.slice(0, 4).map((task) => (
-                <div
-                  key={task.id}
-                  className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#071124] space-y-2.5"
-                >
-                  <div className="space-y-1">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                      {task.description}
-                    </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {task.agentName} · {task.status.replace('_', ' ')}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {task.status === 'awaiting_approval' && (
-                      <button
-                        onClick={() => onApproveTask(task)}
-                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Approve</span>
-                      </button>
-                    )}
-                    <button
-                      onClick={() => onCancelTask(task)}
-                      className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>Cancel</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1730] p-5 space-y-3">
-          <h2 className="font-display text-base font-bold text-[#0B1B3A] dark:text-white">
-            8 Specialized AI Agents
-          </h2>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {VISARA_AGENT_NAMES.map((agent, idx) => (
-              <div key={agent} className="py-2 flex items-center justify-between text-xs">
-                <span className="text-slate-800 dark:text-slate-200 font-medium">
-                  0{idx + 1}. {agent}
-                </span>
-                <span className="text-blue-600 dark:text-sky-400 font-mono-num">
-                  {tasks.filter((t) => t.agentName === agent).length}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-      </aside>
-    </div>
-  );
-};
+    </div>\n  );\n};\n
