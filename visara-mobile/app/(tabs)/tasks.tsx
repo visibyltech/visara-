@@ -1,85 +1,54 @@
 import React, { useEffect, useState } from 'react';
-import {
-  View,
-  Text,
-  FlatList,
-  TouchableOpacity,
-  StyleSheet,
-  useColorScheme,
-} from 'react-native';
-import { collection, onSnapshot, query, where, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { View, Text, FlatList, ActivityIndicator, useColorScheme } from 'react-native';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from '../../src/config/firebase';
 import { VisaraColors } from '../../src/config/theme';
+import { useLocalSearchParams } from 'expo-router';
 
 interface MobileTask {
-  id: string;
-  description: string;
-  agentName: string;
-  status: string;
+  id: string; description: string; agentName: string; status: string;
+  resultSummary?: string; errorMessage?: string; createdAt?: { toDate?: () => Date };
 }
 
 export default function TasksTabScreen() {
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   const c = VisaraColors[scheme];
+  const { taskId } = useLocalSearchParams<{ taskId?: string }>();
   const [tasks, setTasks] = useState<MobileTask[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     const uid = auth.currentUser?.uid;
-    if (!uid) return;
+    if (!uid) { setLoading(false); return; }
     const q = query(collection(db, 'tasks'), where('ownerId', '==', uid));
     return onSnapshot(q, (snap) => {
-      setTasks(
-        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MobileTask, 'id'>) }))
-      );
-    });
-  }, []);
+      const next = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MobileTask, 'id'>) }));
+      next.sort((a, b) => (b.createdAt?.toDate?.().getTime() || 0) - (a.createdAt?.toDate?.().getTime() || 0));
+      setTasks(next); setLoading(false); setError('');
+    }, (err) => { setError(err.message || 'Unable to sync tasks.'); setLoading(false); });
+  }, [auth.currentUser?.uid]);
 
+  const statusColor = (status: string) => status === 'completed' ? '#16A34A' : status === 'failed' ? '#DC2626' : status === 'awaiting_approval' ? '#D97706' : c.accent;
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
+      {loading ? <ActivityIndicator style={{ marginTop: 30 }} color={c.accent} /> : null}
+      {error ? <Text style={{ color: '#F87171', padding: 16 }}>{error}</Text> : null}
       <FlatList
-        data={tasks}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ padding: 16, gap: 12 }}
-        ListEmptyComponent={
-          <Text style={{ color: c.muted, textAlign: 'center', marginTop: 40 }}>
-            Sign in with your owner account to sync Firestore tasks.
-          </Text>
-        }
+        data={tasks} keyExtractor={(item) => item.id}
+        contentContainerStyle={{ padding: 16, gap: 12, flexGrow: 1 }}
+        ListEmptyComponent={!loading ? <Text style={{ color: c.muted, textAlign: 'center', marginTop: 40 }}>No tasks yet. Tasks assigned from your VISARA web workspace will appear here automatically.</Text> : null}
         renderItem={({ item }) => (
-          <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
-            <Text style={[styles.title, { color: c.text }]}>{item.description}</Text>
-            <Text style={{ color: c.muted, fontSize: 12 }}>
-              {item.agentName} · {item.status}
-            </Text>
-            {item.status === 'awaiting_approval' && (
-              <TouchableOpacity
-                onPress={() =>
-                  updateDoc(doc(db, 'tasks', item.id), {
-                    status: 'completed',
-                    updatedAt: serverTimestamp(),
-                  })
-                }
-                style={styles.approveBtn}
-              >
-                <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>Approve</Text>
-              </TouchableOpacity>
-            )}
+          <View style={{ padding: 16, borderRadius: 16, borderWidth: 1, gap: 7, backgroundColor: c.surface, borderColor: item.id === taskId ? c.accent : c.border }}>
+            <Text style={{ color: c.text, fontSize: 14, fontWeight: '700' }}>{item.description}</Text>
+            <Text style={{ color: statusColor(item.status), fontSize: 12, fontWeight: '800' }}>{item.status.replace(/_/g, ' ').toUpperCase()}</Text>
+            <Text style={{ color: c.muted, fontSize: 12 }}>{item.agentName}</Text>
+            {item.resultSummary ? <Text style={{ color: c.text, fontSize: 13, lineHeight: 19 }}>{item.resultSummary}</Text> : null}
+            {item.errorMessage ? <Text style={{ color: '#F87171', fontSize: 13 }}>{item.errorMessage}</Text> : null}
+            {item.id === taskId ? <Text style={{ color: c.accent, fontSize: 11, fontWeight: '700' }}>Opened from notification</Text> : null}
           </View>
         )}
       />
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  card: { padding: 16, borderRadius: 16, borderWidth: 1, gap: 6 },
-  title: { fontSize: 14, fontWeight: '700' },
-  approveBtn: {
-    marginTop: 6,
-    alignSelf: 'flex-start',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: '#2563EB',
-  },
-});
