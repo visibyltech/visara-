@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
   type User,
@@ -87,9 +88,17 @@ async function testConnection() {
 }
 testConnection();
 
+export async function createVisaraAccount(email: string, password: string): Promise<User> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail || password.length < 6) {
+    throw new Error('Enter a valid email address and a password of at least 6 characters.');
+  }
+  const result = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
+  return result.user;
+}
+
 export async function signInOwnerWithPassword(email: string, password: string): Promise<User> {
   const normalizedEmail = email.trim().toLowerCase();
-  if (normalizedEmail !== 'visibyl.biz@gmail.com') throw new Error('This email is not authorized for the VISARA owner workspace.');
   const result = await signInWithEmailAndPassword(auth, normalizedEmail, password);
   return result.user;
 }
