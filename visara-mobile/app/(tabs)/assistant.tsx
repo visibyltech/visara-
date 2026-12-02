@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -12,7 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { auth, db } from '../../src/config/firebase';
 import { collection, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { VisaraColors } from '../../src/config/theme';
 import { VISARA_BACKEND_URL } from '../../src/config/firebase';
 import {
@@ -24,6 +24,8 @@ import {
 
 export default function AssistantTabScreen() {
   const router = useRouter();
+  const { command: initialCommand, requestId } = useLocalSearchParams<{ command?: string; requestId?: string }>();
+  const handledRequestRef = useRef<string>('');
   const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
   const c = VisaraColors[scheme];
   const [listening, setListening] = useState(false);
@@ -104,6 +106,15 @@ export default function AssistantTabScreen() {
       Alert.alert('VISARA error', message);
     }
   };
+
+  useEffect(() => {
+    const incoming = typeof initialCommand === 'string' ? initialCommand.trim() : '';
+    const requestKey = typeof requestId === 'string' ? requestId : '';
+    if (incoming && requestKey && handledRequestRef.current !== requestKey) {
+      handledRequestRef.current = requestKey;
+      runInstruction(incoming);
+    }
+  }, [initialCommand, requestId]);
 
   const toggleMic = async () => {
     if (!listening) {
