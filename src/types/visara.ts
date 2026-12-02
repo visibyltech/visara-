@@ -212,6 +212,7 @@ export interface AssistantMessageDoc {
   workspaceId: string;
   role: 'owner' | 'visara';
   content: string;
+  attachmentDataUrl?: string;
   agentUsed?: string;
   taskId?: string;
   inputMode: 'voice' | 'text' | 'live';
