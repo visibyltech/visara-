@@ -207,6 +207,7 @@ export interface PaymentRecordDoc {
 
 export interface AssistantMessageDoc {
   id: string;
+  createdAt?: unknown;
   ownerId: string;
   workspaceId: string;
   role: 'owner' | 'visara';
@@ -218,6 +219,7 @@ export interface AssistantMessageDoc {
 
 export interface ActivityLogDoc {
   id: string;
+  createdAt?: unknown;
   ownerId: string;
   workspaceId: string;
   actorEmail: string;
