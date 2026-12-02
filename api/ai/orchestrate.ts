@@ -46,7 +46,15 @@ export default async function handler(req: any, res: any) {
 
     const generate = (model: string) => ai.models.generateContent({
       model,
-      contents: `${context}\\n\\nOWNER INSTRUCTION: "${command}"`,
+      contents: [{
+        role: 'user',
+        parts: [
+          { text: `${context}\\n\\nOWNER INSTRUCTION: "${command}"` },
+          ...(typeof req.body?.imageDataUrl === 'string' && /^data:image\\/(jpeg|png|webp|gif);base64,/.test(req.body.imageDataUrl)
+            ? [{ inlineData: { mimeType: req.body.imageDataUrl.slice(5, req.body.imageDataUrl.indexOf(';')), data: req.body.imageDataUrl.slice(req.body.imageDataUrl.indexOf(',') + 1) } }]
+            : []),
+        ],
+      }],
       config: {
         systemInstruction: SYSTEM_PROMPT + '\\nReturn a structured execution plan. Do not execute external actions.',
         responseMimeType: 'application/json',
@@ -81,8 +89,14 @@ export default async function handler(req: any, res: any) {
       try {
         response = await generate('gemini-3.8-flash');
       } catch (fallbackError) {
-        console.error('VISARA primary and fallback Gemini models unavailable.', { primaryStatus: status, fallbackStatus: (fallbackError as any)?.status });
-        return res.status(503).json({ error: "VISARA's AI service is temporarily busy. Please try again in a moment. Your message has not been lost." });
+        const fallbackStatus = Number((fallbackError as any)?.status || (fallbackError as any)?.code);
+        if (![429, 500, 502, 503, 504].includes(fallbackStatus)) throw fallbackError;
+        try {
+          response = await generate('gemini-3.5-flash-lite');
+        } catch (lastError) {
+          console.error('VISARA Gemini models unavailable.', { primaryStatus: status, fallbackStatus, lastStatus: (lastError as any)?.status });
+          return res.status(503).json({ error: "VISARA's AI service is temporarily busy. Please try again in a moment. Your message has not been lost." });
+        }
       }
     }
 
