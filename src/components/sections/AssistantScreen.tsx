@@ -383,4 +383,6 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
         </section>
       </div>
 
-    </div>\n  );\n};\n
+    </div>
+  );
+};
