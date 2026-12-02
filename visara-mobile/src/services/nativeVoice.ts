@@ -1,5 +1,4 @@
 import { Audio } from 'expo-av';
-import { Audio } from 'expo-av';
 import { VISARA_BACKEND_URL } from '../config/firebase';
 
 let activeRecording: Audio.Recording | null = null;
