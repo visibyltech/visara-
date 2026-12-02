@@ -791,7 +791,7 @@ function VisaraAppShell() {
                     {
                       at: new Date().toISOString(),
                       status: args.requiresApproval ? 'awaiting_approval' : 'pending',
-                      note: 'Created during Gemini Live voice call.',
+                      note: 'Created during OpenAI Live voice call.',
                     },
                   ],
                 });
