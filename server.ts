@@ -5,13 +5,6 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { WebSocketServer, WebSocket } from 'ws';
-import {
-  GoogleGenAI,
-  Modality,
-  Type,
-  type FunctionDeclaration,
-  type LiveServerMessage,
-} from '@google/genai';
 
 dotenv.config();
 
@@ -19,21 +12,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return null;
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
 
 const VISARA_AGENTS = [
   'Personal Assistant Agent',
@@ -60,9 +38,6 @@ app.use(express.json({ limit: '15mb' }));
 // 1. Integration Status (safe boolean flags only)
 app.get('/api/integrations/status', (_req, res) => {
   const openaiReady = Boolean(process.env.OPENAI_API_KEY);
-  const geminiReady = Boolean(
-    process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
-  );
   const placesReady = Boolean(
     process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY
   );
@@ -78,10 +53,6 @@ app.get('/api/integrations/status', (_req, res) => {
     openai: {
       connected: openaiReady,
       label: openaiReady ? 'OpenAI API Connected' : 'OPENAI_API_KEY Required',
-    },
-    gemini: {
-      connected: geminiReady,
-      label: geminiReady ? 'Gemini API Connected' : 'GEMINI_API_KEY Required',
     },
     googlePlaces: {
       connected: placesReady,
@@ -230,135 +201,116 @@ For ordinary questions use actionType "none" and requiresApproval false. Require
   }
 });
 
-// 3. Speech Transcription (gemini-3.5-transcribe)
+// 3. OpenAI speech transcription
 app.post('/api/ai/transcribe', async (req, res) => {
-  const ai = getGeminiClient();
-  if (!ai) {
-    res.status(503).json({ error: 'Gemini API key is not configured.' });
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    res.status(503).json({ error: 'OpenAI API key is not configured.' });
     return;
   }
-
-  const { audioBase64, mimeType = 'audio/webm' } = req.body as {
-    audioBase64: string;
-    mimeType?: string;
-  };
-
+  const { audioBase64, mimeType = 'audio/webm' } = req.body as { audioBase64: string; mimeType?: string };
   if (!audioBase64) {
     res.status(400).json({ error: 'audioBase64 is required.' });
     return;
   }
-
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-transcribe',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType,
-              data: audioBase64,
-            },
-          },
-          { text: 'Transcribe the owner voice command accurately. Return only the spoken words.' },
-        ],
-      },
+    const form = new FormData();
+    form.append('file', new Blob([Buffer.from(audioBase64, 'base64')], { type: mimeType }), 'visara-voice.wav');
+    form.append('model', 'gpt-transcribe');
+    const upstream = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+      signal: AbortSignal.timeout(45000),
     });
-    res.json({ transcript: (response.text || '').trim() });
+    const data = await upstream.json() as { text?: string; error?: { message?: string } };
+    if (!upstream.ok) {
+      res.status(upstream.status >= 500 ? 502 : upstream.status).json({ error: data.error?.message || 'OpenAI transcription failed.' });
+      return;
+    }
+    res.json({ transcript: (data.text || '').trim() });
   } catch (err) {
-    console.error('Transcription error:', err);
-    res.status(500).json({
-      error: err instanceof Error ? err.message : 'Transcription failed.',
-    });
+    console.error('OpenAI transcription error:', err);
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Transcription failed.' });
   }
 });
 
-// 4. Text-to-Speech (gemini-3.8-flash-lite-tts)
+// 4. OpenAI text-to-speech
 app.post('/api/ai/tts', async (req, res) => {
-  const ai = getGeminiClient();
-  if (!ai) {
-    res.status(503).json({ error: 'Gemini API key is not configured.' });
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    res.status(503).json({ error: 'OpenAI API key is not configured.' });
     return;
   }
-
   const { text } = req.body as { text: string };
-  if (!text) {
+  if (!text || typeof text !== 'string') {
     res.status(400).json({ error: 'Text is required.' });
     return;
   }
-
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text,
-              speechMetadata: {
-                style: 'Warm, articulate, confident executive assistant',
-              },
-            },
-          ],
-        },
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: 'Kore' },
-          },
-        },
-      },
+    const upstream = await fetch('https://api.openai.com/v1/audio/speech', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini-tts',
+        voice: 'marin',
+        input: text.slice(0, 4096),
+        instructions: 'Speak in a warm, articulate, confident and natural executive-assistant voice. Use clear international English.',
+        response_format: 'wav',
+      }),
+      signal: AbortSignal.timeout(45000),
     });
-
-    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!base64Audio) {
-      res.status(500).json({ error: 'No audio generated.' });
+    if (!upstream.ok) {
+      const error = await upstream.json().catch(() => ({})) as { error?: { message?: string } };
+      res.status(upstream.status >= 500 ? 502 : upstream.status).json({ error: error.error?.message || 'OpenAI speech generation failed.' });
       return;
     }
-    res.json({ audioBase64: base64Audio, mimeType: 'audio/wav' });
+    const audio = Buffer.from(await upstream.arrayBuffer()).toString('base64');
+    res.json({ audioBase64: audio, mimeType: 'audio/wav' });
   } catch (err) {
-    console.error('TTS error:', err);
-    res.status(500).json({
-      error: err instanceof Error ? err.message : 'Speech synthesis failed.',
-    });
+    console.error('OpenAI TTS error:', err);
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Speech synthesis failed.' });
   }
 });
 
-// 5. AI Drafting Helper (Emails, Social Captions, Content Calendars, Summaries)
+// 5. OpenAI drafting helper
 app.post('/api/ai/draft', async (req, res) => {
-  const ai = getGeminiClient();
-  if (!ai) {
-    res.status(503).json({ error: 'Gemini API key is not configured.' });
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    res.status(503).json({ error: 'OpenAI API key is not configured.' });
     return;
   }
-
   const { kind, prompt, knowledgeContext = [] } = req.body as {
-    kind: string;
-    prompt: string;
+    kind: string; prompt: string;
     knowledgeContext?: Array<{ title: string; category: string; content: string }>;
   };
-
+  if (!prompt || typeof prompt !== 'string') {
+    res.status(400).json({ error: 'A drafting prompt is required.' });
+    return;
+  }
   try {
-    const kbText = knowledgeContext
-      .slice(0, 10)
-      .map((k) => `[${k.category}] ${k.title}: ${k.content}`)
-      .join('\n');
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: `TASK TYPE: ${kind}\nKNOWLEDGE BASE:\n${kbText || 'None provided'}\n\nREQUEST: ${prompt}`,
-      config: {
-        systemInstruction: VISARA_SYSTEM_PROMPT,
-      },
+    const kbText = knowledgeContext.slice(0, 10)
+      .map((k) => `[${k.category}] ${k.title}: ${k.content}`).join('\n');
+    const upstream = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: process.env.OPENAI_MODEL || 'gpt-6-luna',
+        instructions: VISARA_SYSTEM_PROMPT,
+        input: `TASK TYPE: ${kind}\nKNOWLEDGE BASE:\n${kbText || 'None provided'}\n\nREQUEST: ${prompt}`,
+        max_output_tokens: 1800,
+      }),
+      signal: AbortSignal.timeout(45000),
     });
-    res.json({ text: (response.text || '').trim() });
+    const data = await upstream.json() as { output_text?: string; error?: { message?: string } };
+    if (!upstream.ok) {
+      res.status(upstream.status >= 500 ? 502 : upstream.status).json({ error: data.error?.message || 'OpenAI drafting failed.' });
+      return;
+    }
+    res.json({ text: (data.output_text || '').trim() });
   } catch (err) {
-    console.error('Draft error:', err);
-    res.status(500).json({
-      error: err instanceof Error ? err.message : 'Draft generation failed.',
-    });
+    console.error('OpenAI draft error:', err);
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Draft generation failed.' });
   }
 });
 
@@ -680,157 +632,118 @@ app.post('/api/meta/publish', async (req, res) => {
   }
 });
 
-// HTTP + WebSocket Server for Gemini Live API
+// OpenAI Realtime voice bridge (API key remains server-side)
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/api/live' });
 
-const delegateAgentDeclaration: FunctionDeclaration = {
-  name: 'createAgentTask',
-  description:
-    'Creates a VISARA task or drafts an action for one of the 8 specialized agents when the owner gives an instruction during a live voice session.',
-  parameters: {
-    type: Type.OBJECT,
-    properties: {
-      agentName: {
-        type: Type.STRING,
-        enum: [...VISARA_AGENTS],
-      },
-      description: { type: Type.STRING },
-      requiresApproval: { type: Type.BOOLEAN },
-      actionType: { type: Type.STRING },
-    },
-    required: ['agentName', 'description', 'requiresApproval', 'actionType'],
-  },
-};
-
-wss.on('connection', async (clientWs: WebSocket) => {
-  const ai = getGeminiClient();
-  if (!ai) {
-    clientWs.send(
-      JSON.stringify({
-        error: 'Gemini API key is not configured on the server.',
-      })
-    );
+wss.on('connection', (clientWs: WebSocket) => {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    clientWs.send(JSON.stringify({ error: 'OPENAI_API_KEY is not configured on the server.' }));
     clientWs.close();
     return;
   }
 
-  let session: Awaited<ReturnType<typeof ai.live.connect>> | null = null;
+  const upstream = new WebSocket('wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1', {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  let configured = false;
 
-  try {
-    session = await ai.live.connect({
-      model: 'gemini-3.8-live',
-      config: {
-        responseModalities: [Modality.AUDIO],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: 'Kore' },
+  upstream.on('open', () => {
+    upstream.send(JSON.stringify({
+      type: 'session.update',
+      session: {
+        type: 'realtime',
+        model: 'gpt-realtime-2.1',
+        output_modalities: ['audio'],
+        instructions: `${VISARA_SYSTEM_PROMPT}
+You are speaking live with your owner. Be natural, concise and warm. Listen carefully and respond without unnecessary delay. Never claim you completed external actions unless the connected application confirms it. Ask for approval before sending messages, publishing, contacting leads or dispatching payments.`,
+        audio: {
+          input: {
+            format: { type: 'audio/pcm', rate: 24000 },
+            transcription: { model: 'gpt-transcribe' },
+            turn_detection: { type: 'semantic_vad' },
+          },
+          output: {
+            format: { type: 'audio/pcm', rate: 24000 },
+            voice: 'marin',
           },
         },
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-        tools: [{ functionDeclarations: [delegateAgentDeclaration] }],
-        systemInstruction: `${VISARA_SYSTEM_PROMPT}
-You are currently in a real-time Gemini Live voice call with your owner. Keep responses concise, natural, and crisp. When the owner asks to execute a business operation (find leads, draft email, schedule follow-up, publish post, check WhatsApp), call createAgentTask so it appears in the owner's Task Manager.`,
       },
-      callbacks: {
-        onopen: () => {
-          if (clientWs.readyState === WebSocket.OPEN) {
-            clientWs.send(JSON.stringify({ status: 'connected' }));
-          }
-        },
-        onmessage: (message: LiveServerMessage) => {
-          if (clientWs.readyState !== WebSocket.OPEN) return;
+    }));
+  });
 
-          const content = message.serverContent;
-          if (content?.inputTranscription?.text) {
-            clientWs.send(
-              JSON.stringify({ inputTranscript: content.inputTranscription.text })
-            );
-          }
-          if (content?.outputTranscription?.text) {
-            clientWs.send(
-              JSON.stringify({ outputTranscript: content.outputTranscription.text })
-            );
-          }
-          for (const part of content?.modelTurn?.parts ?? []) {
-            if (part.inlineData?.data) {
-              clientWs.send(JSON.stringify({ audio: part.inlineData.data }));
-            }
-          }
-          if (content?.interrupted) {
-            clientWs.send(JSON.stringify({ interrupted: true }));
-          }
-          if (content?.turnComplete) {
-            clientWs.send(JSON.stringify({ turnComplete: true }));
-          }
-          for (const call of message.toolCall?.functionCalls ?? []) {
-            clientWs.send(
-              JSON.stringify({
-                toolTriggered: {
-                  id: call.id,
-                  name: call.name,
-                  args: call.args,
-                },
-              })
-            );
-            session?.sendToolResponse({
-              functionResponses: [
-                {
-                  id: call.id,
-                  name: call.name || 'createAgentTask',
-                  response: {
-                    queued: true,
-                    note: 'Task recorded in VISARA Task Center for owner review.',
-                  },
-                },
-              ],
-            });
-          }
-        },
-        onerror: (err) => {
-          if (clientWs.readyState === WebSocket.OPEN) {
-            clientWs.send(JSON.stringify({ error: String(err) }));
-          }
-        },
-        onclose: () => {
-          if (clientWs.readyState === WebSocket.OPEN) {
-            clientWs.send(JSON.stringify({ status: 'closed' }));
-          }
-        },
-      },
-    });
-  } catch (err) {
-    clientWs.send(
-      JSON.stringify({
-        error: err instanceof Error ? err.message : 'Unable to start Gemini Live session.',
-      })
-    );
-    clientWs.close();
-    return;
-  }
+  upstream.on('message', (raw) => {
+    if (clientWs.readyState !== WebSocket.OPEN) return;
+    try {
+      const event = JSON.parse(raw.toString()) as Record<string, any>;
+      if (event.type === 'session.updated') {
+        configured = true;
+        clientWs.send(JSON.stringify({ status: 'connected' }));
+      } else if (event.type === 'error') {
+        clientWs.send(JSON.stringify({ error: event.error?.message || 'OpenAI Realtime error.' }));
+      } else if (event.type === 'input_audio_buffer.speech_started') {
+        clientWs.send(JSON.stringify({ interrupted: true }));
+      } else if (event.type === 'conversation.item.input_audio_transcription.completed') {
+        clientWs.send(JSON.stringify({ inputTranscript: event.transcript || '' }));
+      } else if (event.type === 'response.output_audio_transcript.delta') {
+        clientWs.send(JSON.stringify({ outputTranscript: event.delta || '' }));
+      } else if (event.type === 'response.output_audio.delta') {
+        clientWs.send(JSON.stringify({ audio: event.delta }));
+      } else if (event.type === 'response.function_call_arguments.done') {
+        clientWs.send(JSON.stringify({
+          toolTriggered: {
+            id: event.call_id,
+            name: event.name,
+            args: (() => { try { return JSON.parse(event.arguments || '{}'); } catch { return {}; } })(),
+          },
+        }));
+        upstream.send(JSON.stringify({
+          type: 'conversation.item.create',
+          item: {
+            type: 'function_call_output',
+            call_id: event.call_id,
+            output: JSON.stringify({ queued: true, note: 'Task sent to VISARA for owner review.' }),
+          },
+        }));
+        upstream.send(JSON.stringify({ type: 'response.create', response: { output_modalities: ['audio'] } }));
+      } else if (event.type === 'session.created' && !configured) {
+        // Wait for session.updated before reporting the voice session ready.
+      }
+    } catch (err) {
+      console.error('Could not process OpenAI Realtime event:', err);
+    }
+  });
+
+  upstream.on('error', (err) => {
+    if (clientWs.readyState === WebSocket.OPEN) clientWs.send(JSON.stringify({ error: err.message }));
+  });
+  upstream.on('close', () => {
+    if (clientWs.readyState === WebSocket.OPEN) clientWs.send(JSON.stringify({ status: 'closed' }));
+    if (clientWs.readyState === WebSocket.OPEN) clientWs.close();
+  });
 
   clientWs.on('message', (raw) => {
-    if (!session) return;
+    if (upstream.readyState !== WebSocket.OPEN) return;
     try {
       const msg = JSON.parse(raw.toString()) as { audio?: string; text?: string };
       if (msg.audio) {
-        session.sendRealtimeInput({
-          audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
-        });
+        upstream.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: msg.audio }));
       } else if (msg.text) {
-        session.sendRealtimeInput({ text: msg.text });
+        upstream.send(JSON.stringify({
+          type: 'conversation.item.create',
+          item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: msg.text }] },
+        }));
+        upstream.send(JSON.stringify({ type: 'response.create', response: { output_modalities: ['audio'] } }));
       }
     } catch {
-      // Ignore malformed frame
+      // Ignore malformed client frames.
     }
   });
 
   clientWs.on('close', () => {
-    try {
-      session?.close();
-    } catch {
-      // Ignore close error
+    if (upstream.readyState === WebSocket.OPEN || upstream.readyState === WebSocket.CONNECTING) {
+      upstream.close();
     }
   });
 });
