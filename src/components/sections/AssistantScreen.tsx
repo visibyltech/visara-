@@ -90,7 +90,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, liveTranscriptOut]);
+  }, [messages.length]);
 
   useEffect(() => {
     return () => {
