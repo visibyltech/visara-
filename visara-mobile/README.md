@@ -41,14 +41,14 @@ This project uses the dedicated Firebase project `visara-986d0` and the default 
 
 ## Owner sign-in and push notifications
 
-The mobile app uses the same Firebase Authentication project and Firestore database as the web workspace. Sign in with the same Google owner account.
+The mobile app uses the same Firebase Authentication project and Firestore database as the web workspace. Sign in with the owner email and password for `visibyl.biz@gmail.com`. Google sign-in is not used for workspace login.
 
 ### Required one-time setup
 
-1. In Firebase Console, open Authentication → Sign-in method and confirm Google is enabled.
+1. In Firebase Console, open Authentication → Sign-in method and enable Email/Password. Create the owner account `visibyl.biz@gmail.com` with a password if it does not already exist.
 2. Run `eas login` and `eas init` from this directory to link the app to an Expo/EAS project. Keep the generated `extra.eas.projectId` in app config.
 3. Run `eas credentials -p android` to create or inspect the Android signing key. Copy its SHA-1 fingerprint.
-4. In Google Cloud Console for the Firebase project, create an **Android OAuth client** for package name `com.visibyl.visara` using that SHA-1. Put the resulting client ID in `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` in the local `.env` file or EAS build environment.
+4. No Google OAuth client ID is required for app sign-in. Android SHA-1 is only needed if you later add a separate Google integration.
 5. Configure Android push credentials in EAS: `eas credentials -p android` → Push Notifications → FCM V1. Upload a Firebase service-account JSON for the same Firebase project. Do not commit the private service-account JSON.
 6. Deploy Firestore rules from the repository root: `firebase deploy --only firestore:rules`.
 7. Build and deploy the push/task Cloud Functions: run `cd visara-mobile/functions && npm install && npm run build`, return to the repository root with `cd ../..`, then run `firebase deploy --only functions`. Cloud Functions deployment requires the Firebase project to be on the Blaze plan with a billing account attached. Cloud Functions has a no-cost usage quota, but usage above it and some build/storage resources can incur charges; set budget alerts before enabling billing.
