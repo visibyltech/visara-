@@ -57,6 +57,7 @@ import type {
   OrchestratorPlan,
 } from './types/visara';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { InstallPrompt } from './components/InstallPrompt';
 import { AuthGate } from './components/AuthGate';
 import { ConfirmationModal, type PendingConfirmation } from './components/ConfirmationModal';
 import { HomeDashboard } from './components/sections/HomeDashboard';
@@ -829,6 +830,7 @@ function VisaraAppShell() {
 export default function App() {
   return (
     <ErrorBoundary>
+      <InstallPrompt />
       <VisaraAppShell />
     </ErrorBoundary>
   );
