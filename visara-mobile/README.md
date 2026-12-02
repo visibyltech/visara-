@@ -4,7 +4,7 @@ Created by **VISIBYL TECHNOLOGIES**.
 
 ## Architecture
 - **Framework**: React Native + Expo SDK 52 + Expo Router + TypeScript
-- **AI Core**: Backend Express + Gemini 4 Hydrogen Orchestrator + Gemini Live (`gemini-3.8-live`) + Gemini Transcription & TTS
+- **AI Core**: OpenAI Responses API for chat and image understanding, OpenAI transcription and speech generation, and OpenAI Realtime for live voice
 - **Persistence & Security**: Firebase Authentication + Cloud Firestore (shared schema & hardened `firestore.rules`)
 - **Backend / Notifications**: The project is configured for Firebase Spark. Server-side Cloud Functions are not deployable on Spark, so automated push notifications triggered by Firestore events are not active in this setup.
 
