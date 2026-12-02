@@ -368,7 +368,21 @@ function VisaraAppShell() {
         }),
       });
 
-      const plan = (await res.json()) as OrchestratorPlan & { error?: string };
+      const responseText = await res.text();
+      let plan: (OrchestratorPlan & { error?: string }) | null = null;
+      try {
+        plan = responseText ? JSON.parse(responseText) : null;
+      } catch {
+        console.error('VISARA API returned a non-JSON response:', responseText.slice(0, 300));
+        throw new Error(
+          res.ok
+            ? 'VISARA received an invalid response from its server. Please try again.'
+            : 'VISARA server is temporarily unavailable. Your message is saved; please try again shortly.'
+        );
+      }
+      if (!plan || typeof plan !== 'object') {
+        throw new Error('VISARA received an empty response from its server. Please try again.');
+      }
       if (!res.ok) {
         await createAssistantMessage({
           ownerId: user.uid,
@@ -866,7 +880,7 @@ function VisaraAppShell() {
         </main>
 
         {/* Mobile Thumb-Zone Bottom Tab Bar (5 Core Anchors <= 15% viewport height) */}
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#081229]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-5 items-center">
+        {activeNav !== 'assistant' && <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#081229]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-5 items-center">
           {(
             [
               { id: 'home', label: 'Home', icon: <Home className="w-5 h-5" /> },
@@ -892,7 +906,7 @@ function VisaraAppShell() {
               </button>
             );
           })}
-        </nav>
+        </nav>}
       </div>
 
       <ConfirmationModal
