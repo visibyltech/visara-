@@ -12,6 +12,9 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "ios": {
+        "distribution": "internal"
       }
     },
     "production": {
@@ -20,7 +23,7 @@
         "buildType": "app-bundle"
       },
       "ios": {
-        "simulator": false
+        "distribution": "store"
       }
     }
   },
