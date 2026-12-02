@@ -553,6 +553,7 @@ export async function createAssistantMessage(input: Omit<AssistantMessageDoc, 'i
       workspaceId: input.workspaceId,
       role: input.role,
       content: clamp(input.content, BLUEPRINT_LIMITS.ASSISTANT_MSG_MAX),
+      ...(input.attachmentDataUrl ? { attachmentDataUrl: input.attachmentDataUrl.slice(0, 700000) } : {}),
       agentUsed: clamp(input.agentUsed, 100),
       taskId: clamp(input.taskId, BLUEPRINT_LIMITS.ID_MAX),
       inputMode: input.inputMode,
