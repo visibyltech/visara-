@@ -657,7 +657,23 @@ wss.on('connection', (clientWs: WebSocket) => {
         model: 'gpt-realtime-2.1',
         output_modalities: ['audio'],
         instructions: `${VISARA_SYSTEM_PROMPT}
-You are speaking live with your owner. Be natural, concise and warm. Listen carefully and respond without unnecessary delay. Never claim you completed external actions unless the connected application confirms it. Ask for approval before sending messages, publishing, contacting leads or dispatching payments.`,
+You are speaking live with your owner. Be natural, concise and warm. Listen carefully and respond without unnecessary delay. Never claim you completed external actions unless the connected application confirms it. Ask for approval before sending messages, publishing, contacting leads or dispatching payments. When the owner requests an operational task, call createAgentTask so it appears in the VISARA Task Center for review.`,
+        tools: [{
+          type: 'function',
+          name: 'createAgentTask',
+          description: 'Create a VISARA task for the owner to review and approve.',
+          parameters: {
+            type: 'object',
+            properties: {
+              agentName: { type: 'string', enum: [...VISARA_AGENTS] },
+              description: { type: 'string' },
+              requiresApproval: { type: 'boolean' },
+              actionType: { type: 'string' },
+            },
+            required: ['agentName', 'description', 'requiresApproval', 'actionType'],
+            additionalProperties: false,
+          },
+        }],
         audio: {
           input: {
             format: { type: 'audio/pcm', rate: 24000 },
