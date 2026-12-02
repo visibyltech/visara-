@@ -2,13 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Mic,
   MicOff,
-  PhoneCall,
-  PhoneOff,
   Send,
-  VolumeX,
   Volume2,
-  XCircle,
-  CheckCircle2,
   Pencil,
   Trash2,
   ThumbsUp,
@@ -17,9 +12,10 @@ import {
   Bot,
   Loader2,
   Search,
+  Paperclip,
+  X,
 } from 'lucide-react';
 import {
-  GeminiLiveSessionClient,
   playVisaraTts,
   stopSpokenAudio,
   transcribeAudioBlob,
@@ -39,7 +35,9 @@ interface AssistantScreenProps {
   onToggleAutoSpeak: () => void;
   onSendInstruction: (
     text: string,
-    mode: 'voice' | 'text' | 'live'
+    mode: 'voice' | 'text' | 'live',
+    historyOverride?: AssistantMessageDoc[],
+    imageDataUrl?: string
   ) => Promise<void>;
   onEditMessage: (messageId: string, revisedText: string) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
@@ -53,6 +51,8 @@ interface AssistantScreenProps {
   onApproveTask: (task: TaskDoc) => Promise<void>;
   onCancelTask: (task: TaskDoc) => Promise<void>;
 }
+
+async function compressChatImage(file:File):Promise<string>{if(file.size>15*1024*1024)throw new Error('Please choose an image smaller than 15 MB.');const source=await new Promise<HTMLImageElement>((resolve,reject)=>{const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);resolve(img);};img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('This image could not be opened.'));};img.src=url;});const scale=Math.min(1,1280/Math.max(source.naturalWidth,source.naturalHeight)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(source.naturalWidth*scale));canvas.height=Math.max(1,Math.round(source.naturalHeight*scale));const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Image preparation is not supported.');ctx.drawImage(source,0,0,canvas.width,canvas.height);for(const q of [0.72,0.58,0.45,0.34]){const data=canvas.toDataURL('image/jpeg',q);if(data.length<620000)return data;}throw new Error('This image is too large to attach. Please choose a smaller image.');}
 
 export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   messages, chatSessions, activeChatId, responseRatings, onNewChat, onSelectChat,
@@ -70,6 +70,10 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
 }) => {
   const [textInput, setTextInput] = useState('');
   const [chatSearch,setChatSearch]=useState('');
+  const [selectedImage,setSelectedImage]=useState<{dataUrl:string;name:string}|null>(null);
+  const [isPreparingImage,setIsPreparingImage]=useState(false);
+  const textAreaRef=useRef<HTMLTextAreaElement|null>(null);
+  const imageInputRef=useRef<HTMLInputElement|null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingStatus, setRecordingStatus] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -79,10 +83,6 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   const [ratedMessages, setRatedMessages] = useState<Record<string, 'positive' | 'negative'>>({});
 
   // Gemini Live Session State
-  const [liveStatus, setLiveStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
-  const [liveTranscriptIn, setLiveTranscriptIn] = useState('');
-  const [liveTranscriptOut, setLiveTranscriptOut] = useState('');
-  const liveClientRef = useRef<GeminiLiveSessionClient | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -94,14 +94,9 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
 
   useEffect(() => {
     return () => {
-      liveClientRef.current?.stop();
       stopSpokenAudio();
     };
   }, []);
-
-  const activeTasks = tasks.filter(
-    (t) => t.status === 'running' || t.status === 'awaiting_approval' || t.status === 'pending'
-  );
 
   const startVoiceRecording = async () => {
     setVoiceError(null);
@@ -152,58 +147,9 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
     setIsRecording(false);
   };
 
-  const startLiveCall = async () => {
-    setVoiceError(null);
-    stopSpokenAudio();
-    setLiveTranscriptIn('');
-    setLiveTranscriptOut('');
-    const client = new GeminiLiveSessionClient();
-    liveClientRef.current = client;
-    try {
-      await client.start({
-        onStatus: (status, detail) => {
-          if (status === 'connecting') setLiveStatus('connecting');
-          else if (status === 'connected') setLiveStatus('connected');
-          else if (status === 'closed') setLiveStatus('idle');
-          else if (status === 'error') {
-            setLiveStatus('error');
-            setVoiceError(detail || 'Gemini Live audio error.');
-          }
-        },
-        onInputTranscript: (t) => setLiveTranscriptIn((prev) => `${prev} ${t}`.trim()),
-        onOutputTranscript: (t) => setLiveTranscriptOut((prev) => `${prev} ${t}`.trim()),
-        onInterrupted: () => {
-          setLiveTranscriptOut((prev) => `${prev} [interrupted]`.trim());
-        },
-        onToolTriggered: (tool) => {
-          if (tool.name === 'createAgentTask' && tool.args) {
-            onCreateLiveTask({
-              agentName: String(tool.args.agentName || 'Personal Assistant Agent'),
-              description: String(tool.args.description || 'Voice-delegated task'),
-              requiresApproval: Boolean(tool.args.requiresApproval ?? true),
-              actionType: String(tool.args.actionType || 'create_task'),
-            });
-          }
-        },
-      });
-    } catch (err) {
-      setLiveStatus('error');
-      setVoiceError(err instanceof Error ? err.message : 'Could not start Gemini Live call.');
-    }
-  };
-
-  const stopLiveCall = () => {
-    liveClientRef.current?.stop();
-    liveClientRef.current = null;
-    setLiveStatus('idle');
-  };
-
   const handleTextSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const val = textInput.trim();
-    if (!val || isBusy) return;
-    setTextInput('');
-    await onSendInstruction(val, 'text');
+    const val=textInput.trim();if((!val&&!selectedImage)||isBusy||isPreparingImage)return;const prompt=val||'Please examine this image and describe what you can see.';const imageDataUrl=selectedImage?.dataUrl;setTextInput('');setSelectedImage(null);if(textAreaRef.current)textAreaRef.current.style.height='auto';await onSendInstruction(prompt,'text',undefined,imageDataUrl);
   };
 
   return (
@@ -211,114 +157,10 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
       {/* Left/Main Column: Voice Studio + Conversation History */}
       <div className="space-y-4">
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1730] p-3 space-y-3">
-          <div className="flex items-center justify-between"><strong className="text-sm">Your chats</strong><button onClick={onNewChat} className="rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white">+ New chat</button></div>
+          <div className="flex items-center justify-between"><strong className="text-sm">Your chats</strong><div className="flex items-center gap-2"><button onClick={onToggleAutoSpeak} className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-600 dark:text-slate-300">{autoSpeak?"Voice on":"Voice off"}</button><button onClick={onNewChat} className="rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white">+ New chat</button></div>
           <div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"/><input value={chatSearch} onChange={e=>setChatSearch(e.target.value)} placeholder="Search previous chats…" className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#071124] py-2.5 pl-9 pr-3 text-sm"/></div>
           <div className="flex gap-2 overflow-x-auto">{chatSessions.filter(c=>c.title.toLowerCase().includes(chatSearch.toLowerCase())).map(c=><button key={c.id} onClick={()=>onSelectChat(c.id)} className={'shrink-0 max-w-[220px] truncate rounded-full border px-3 py-2 text-xs '+(activeChatId===c.id?'border-blue-500 bg-blue-50 text-blue-700':'border-slate-200 dark:border-slate-700 text-slate-600')}>{c.title}</button>)}</div>
         </section>
-        {/* Voice & Gemini Live Control Bar */}
-        <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1730] p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="font-display text-lg font-bold text-[#0B1B3A] dark:text-white">
-                VISARA Voice &amp; Command Studio
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Natural speech recognition · Spoken responses · Gemini Live real-time audio
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => {
-                  stopSpokenAudio();
-                  liveClientRef.current?.clearPlaybackQueue();
-                }}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5"
-              >
-                <VolumeX className="w-3.5 h-3.5" />
-                <span>Interrupt</span>
-              </button>
-              <button
-                onClick={onToggleAutoSpeak}
-                className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
-                  autoSpeak
-                    ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-sky-300'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                <Volume2 className="w-3.5 h-3.5" />
-                <span>{autoSpeak ? 'Spoken Replies On' : 'Spoken Replies Off'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Primary Voice Controls */}
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              onClick={isRecording ? stopVoiceRecording : startVoiceRecording}
-              disabled={liveStatus === 'connected' || isBusy}
-              className={`min-h-[52px] px-6 py-3 rounded-2xl font-semibold text-sm inline-flex items-center gap-3 transition-colors ${
-                isRecording
-                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                  : 'bg-[#0B1B3A] dark:bg-blue-600 hover:bg-[#152d5c] dark:hover:bg-blue-500 text-white'
-              } disabled:opacity-50`}
-            >
-              {isRecording ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-              <span>{isRecording ? 'Stop & Send Voice Command' : 'Tap to Speak Command'}</span>
-            </button>
-
-            {liveStatus === 'idle' || liveStatus === 'error' ? (
-              <button
-                onClick={startLiveCall}
-                disabled={isRecording}
-                className="min-h-[52px] px-5 py-3 rounded-2xl border border-blue-600 dark:border-sky-500 text-blue-700 dark:text-sky-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 font-semibold text-sm inline-flex items-center gap-2.5 transition-colors disabled:opacity-50"
-              >
-                <PhoneCall className="w-4 h-4" />
-                <span>Start Gemini Live Voice Call</span>
-              </button>
-            ) : (
-              <button
-                onClick={stopLiveCall}
-                className="min-h-[52px] px-5 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm inline-flex items-center gap-2.5 transition-colors"
-              >
-                <PhoneOff className="w-4 h-4" />
-                <span>
-                  {liveStatus === 'connecting' ? 'Connecting Live...' : 'End Gemini Live Call'}
-                </span>
-              </button>
-            )}
-          </div>
-
-          {/* Active Mic / Live Indicator */}
-          {(isRecording || recordingStatus || liveStatus === 'connected') && (
-            <div className="p-3.5 rounded-2xl border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/40 text-xs space-y-1.5">
-              <div className="flex items-center gap-2 font-semibold text-blue-700 dark:text-sky-300">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-                <span>
-                  {liveStatus === 'connected'
-                    ? 'Gemini Live Microphone Active — Speak naturally (say anything to interrupt)'
-                    : recordingStatus}
-                </span>
-              </div>
-              {liveTranscriptIn && (
-                <p className="text-slate-700 dark:text-slate-200">
-                  <strong>You:</strong> {liveTranscriptIn}
-                </p>
-              )}
-              {liveTranscriptOut && (
-                <p className="text-blue-900 dark:text-sky-200">
-                  <strong>VISARA:</strong> {liveTranscriptOut}
-                </p>
-              )}
-            </div>
-          )}
-
-          {voiceError && (
-            <div className="p-3 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 text-xs text-rose-700 dark:text-rose-300">
-              {voiceError}
-            </div>
-          )}
-        </section>
-
         {/* Conversation History */}
         <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1730] flex flex-col h-[min(68vh,720px)] min-h-[420px]">
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
@@ -360,7 +202,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
                         <span aria-hidden="true">·</span>
                         <span>{m.inputMode}</span>
                       </div>
-                      <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
+                      {m.attachmentDataUrl&&<img src={m.attachmentDataUrl} alt="Attached image" className="mb-2 max-h-72 max-w-full rounded-xl object-contain"/>}<p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
                       {editingMessageId === m.id ? (
                         <div className="pt-2 space-y-2">
                           <textarea value={editDraft} onChange={(event) => setEditDraft(event.target.value)} rows={3}
@@ -403,25 +245,16 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
             <div ref={scrollEndRef} />
           </div>
 
-          <form
-            onSubmit={handleTextSubmit}
-            className="p-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2.5"
-          >
-            <input
-              type="text"
-              value={textInput}
-              onChange={(e) => setTextInput(e.target.value)}
-              placeholder="Type a fallback command to VISARA..."
-              className="flex-1 min-h-[44px] px-4 rounded-xl bg-slate-50 dark:bg-[#071124] border border-slate-200 dark:border-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-            />
-            <button
-              type="submit"
-              disabled={isBusy || !textInput.trim()}
-              className="min-h-[44px] min-w-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              <Send className="w-4 h-4" />
-              <span className="hidden sm:inline">Send</span>
-            </button>
+          <form onSubmit={handleTextSubmit} className="border-t border-slate-100 dark:border-slate-800 p-3">
+            {selectedImage&&<div className="mb-2 inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#071124] p-2"><img src={selectedImage.dataUrl} alt="Image attachment preview" className="h-14 w-14 rounded-lg object-cover"/><span className="max-w-[180px] truncate text-xs text-slate-600 dark:text-slate-300">{selectedImage.name}</span><button type="button" onClick={()=>setSelectedImage(null)} aria-label="Remove image" className="rounded-full p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"><X className="h-4 w-4"/></button></div>}
+            <div className="flex items-end gap-2 rounded-[26px] border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#071124] px-2.5 py-2 shadow-sm focus-within:border-blue-500">
+              <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={async event=>{const file=event.target.files?.[0];event.target.value='';if(!file)return;if(!file.type.startsWith('image/')){setVoiceError('Please choose an image file.');return;}setIsPreparingImage(true);setVoiceError(null);try{setSelectedImage({dataUrl:await compressChatImage(file),name:file.name});}catch(error){setVoiceError(error instanceof Error?error.message:'Could not prepare this image.');}finally{setIsPreparingImage(false);}}}/>
+              <button type="button" onClick={()=>imageInputRef.current?.click()} disabled={isBusy||isPreparingImage} aria-label="Attach image" className="mb-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"><Paperclip className="h-5 w-5"/></button>
+              <textarea ref={textAreaRef} rows={1} value={textInput} onChange={event=>{setTextInput(event.target.value);const el=textAreaRef.current;if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,192)+'px';}}} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();event.currentTarget.form?.requestSubmit();}}} placeholder="Message VISARA…" className="max-h-48 min-h-[42px] flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-[15px] leading-6 text-slate-900 outline-none placeholder:text-slate-400 focus:ring-0 dark:text-white"/>
+              <button type="button" onClick={isRecording?stopVoiceRecording:startVoiceRecording} disabled={isBusy||isPreparingImage} aria-label={isRecording?'Stop voice recording':'Dictate message'} className={'mb-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 '+(isRecording?'bg-rose-100 text-rose-600 dark:bg-rose-950':'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800')}>{isRecording?<MicOff className="h-5 w-5"/>:<Mic className="h-5 w-5"/>}</button>
+              <button type="submit" disabled={isBusy||isPreparingImage||(!textInput.trim()&&!selectedImage)} aria-label="Send message" className="mb-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40"><Send className="h-4 w-4"/></button>
+            </div>
+            {(recordingStatus||isPreparingImage)&&<p className="px-3 pt-2 text-xs text-slate-500 dark:text-slate-400">{recordingStatus||'Preparing image…'}</p>}
           </form>
         </section>
       </div>
