@@ -54,7 +54,7 @@ The mobile app uses the same Firebase Authentication project and Firestore datab
 3. Run `eas login` and `eas init` from this directory to link the app to an Expo/EAS project. Keep the generated `extra.eas.projectId` in app config, or set `EXPO_PUBLIC_EAS_PROJECT_ID` in the build environment.
 4. Configure Android push credentials in EAS: `eas credentials -p android` → Push Notifications → FCM V1. Upload a Firebase service-account JSON for the same Firebase project. Do not commit the private service-account JSON.
 5. Deploy Firestore rules from the repository root using the correct Firebase project/database: `firebase deploy --only firestore:rules`.
-6. Deploy the push/task Cloud Functions from `visara-mobile/functions`: `npm install`, `npm run build`, then `firebase deploy --only functions`. Confirm the functions deploy to the same Firebase project/database used by the web app.
+6. Build and deploy the push/task Cloud Functions: run `cd visara-mobile/functions && npm install && npm run build`, return to the repository root with `cd ../..`, then run `firebase deploy --only functions`. Confirm the functions deploy to the same Firebase project/database used by the web app. Cloud Functions deployment requires the Firebase project to have billing enabled (Blaze); usage may remain within no-cost quotas, but billing must be attached.
 7. Build an installable Android APK: `eas build --platform android --profile preview`. Install the generated APK on the phone and allow notifications when prompted.
 
 ### Runtime behaviour
