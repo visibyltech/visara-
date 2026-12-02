@@ -67,7 +67,7 @@ export default function RootLayout() {
   return (
     <>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      <Stack screenOptions={{
+      <Stack initialRouteName="(tabs)" screenOptions={{
         headerStyle: { backgroundColor: colors.navy },
         headerTintColor: '#FFFFFF',
         headerTitleStyle: { fontWeight: '700' },
