@@ -9,6 +9,11 @@ import {
   Volume2,
   XCircle,
   CheckCircle2,
+  Pencil,
+  Trash2,
+  ThumbsUp,
+  ThumbsDown,
+  Check,
   Bot,
   Loader2,
 } from 'lucide-react';
@@ -34,6 +39,9 @@ interface AssistantScreenProps {
     text: string,
     mode: 'voice' | 'text' | 'live'
   ) => Promise<void>;
+  onEditMessage: (messageId: string, revisedText: string) => Promise<void>;
+  onDeleteMessage: (messageId: string) => Promise<void>;
+  onRateResponse: (messageId: string, rating: 'positive' | 'negative') => Promise<void>;
   onCreateLiveTask: (args: {
     agentName: string;
     description: string;
@@ -51,6 +59,9 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   autoSpeak,
   onToggleAutoSpeak,
   onSendInstruction,
+  onEditMessage,
+  onDeleteMessage,
+  onRateResponse,
   onCreateLiveTask,
   onApproveTask,
   onCancelTask,
@@ -59,6 +70,10 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   const [isRecording, setIsRecording] = useState(false);
   const [recordingStatus, setRecordingStatus] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [busyMessageId, setBusyMessageId] = useState<string | null>(null);
+  const [ratedMessages, setRatedMessages] = useState<Record<string, 'positive' | 'negative'>>({});
 
   // Gemini Live Session State
   const [liveStatus, setLiveStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
@@ -338,14 +353,35 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
                         <span>{m.inputMode}</span>
                       </div>
                       <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
-                      {m.role === 'visara' && (
-                        <button
-                          onClick={() => playVisaraTts(m.content)}
-                          className="text-[11px] text-blue-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 pt-1"
-                        >
-                          <Volume2 className="w-3 h-3" />
-                          <span>Replay Voice</span>
-                        </button>
+                      {editingMessageId === m.id ? (
+                        <div className="pt-2 space-y-2">
+                          <textarea value={editDraft} onChange={(event) => setEditDraft(event.target.value)} rows={3}
+                            className="w-full min-w-[220px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#071124] p-3 text-sm text-slate-900 dark:text-white" />
+                          <div className="flex gap-2">
+                            <button disabled={!editDraft.trim() || busyMessageId === m.id}
+                              onClick={async () => { setBusyMessageId(m.id); try { await onEditMessage(m.id, editDraft); setEditingMessageId(null); setEditDraft(''); } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Could not edit this message.'); } finally { setBusyMessageId(null); } }}
+                              className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50 inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" /> Save & resend</button>
+                            <button onClick={() => { setEditingMessageId(null); setEditDraft(''); }} className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs">Cancel</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                          {m.role === 'owner' ? (
+                            <>
+                              <button onClick={() => { setEditingMessageId(m.id); setEditDraft(m.content); }} className="text-[11px] text-blue-600 dark:text-sky-400 inline-flex items-center gap-1"><Pencil className="h-3 w-3" /> Edit</button>
+                              <button disabled={busyMessageId === m.id} onClick={async () => { setBusyMessageId(m.id); try { await onDeleteMessage(m.id); } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Could not delete this message.'); } finally { setBusyMessageId(null); } }} className="text-[11px] text-rose-600 inline-flex items-center gap-1 disabled:opacity-50"><Trash2 className="h-3 w-3" /> Delete</button>
+                            </>
+                          ) : (
+                            <>
+                              <button disabled={busyMessageId === m.id} onClick={async () => { setBusyMessageId(m.id); setVoiceError(null); try { await playVisaraTts(m.content); } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Voice playback failed.'); } finally { setBusyMessageId(null); } }} className="text-[11px] text-blue-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 disabled:opacity-50">
+                                <Volume2 className="w-3 h-3" /><span>{busyMessageId === m.id ? 'Preparing voice…' : 'Replay Voice'}</span>
+                              </button>
+                              <button onClick={async () => { setRatedMessages((previous) => ({ ...previous, [m.id]: 'positive' })); await onRateResponse(m.id, 'positive'); }} aria-label="Good response" className={`text-[11px] inline-flex items-center gap-1 ${ratedMessages[m.id] === 'positive' ? 'text-emerald-600' : 'text-slate-500'}`}><ThumbsUp className="h-3.5 w-3.5" /> Helpful</button>
+                              <button onClick={async () => { setRatedMessages((previous) => ({ ...previous, [m.id]: 'negative' })); await onRateResponse(m.id, 'negative'); }} aria-label="Poor response" className={`text-[11px] inline-flex items-center gap-1 ${ratedMessages[m.id] === 'negative' ? 'text-rose-600' : 'text-slate-500'}`}><ThumbsDown className="h-3.5 w-3.5" /> Not helpful</button>
+                              <button disabled={busyMessageId === m.id} onClick={async () => { setBusyMessageId(m.id); try { await onDeleteMessage(m.id); } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Could not delete this message.'); } finally { setBusyMessageId(null); } }} className="text-[11px] text-rose-600 inline-flex items-center gap-1 disabled:opacity-50"><Trash2 className="h-3 w-3" /> Delete</button>
+                            </>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>

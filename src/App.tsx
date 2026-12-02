@@ -29,6 +29,7 @@ import {
   subscribeOwnerCollection,
   updateWorkspaceTheme,
   createAssistantMessage,
+  deleteAssistantMessage,
   createTaskRecord,
   updateTaskStatus,
   createLeadRecord,
@@ -321,7 +322,8 @@ function VisaraAppShell() {
 
   const handleInstruction = async (
     text: string,
-    mode: 'voice' | 'text' | 'live'
+    mode: 'voice' | 'text' | 'live',
+    historyOverride?: AssistantMessageDoc[]
   ) => {
     if (!user || !workspace) return;
     setIsOrchestrating(true);
@@ -341,7 +343,7 @@ function VisaraAppShell() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           command: text,
-          history: assistantMessages.slice(0, 8).map((m) => ({
+          history: (historyOverride || assistantMessages).slice(0, 8).map((m) => ({
             role: m.role,
             content: m.content,
           })),
@@ -453,6 +455,27 @@ function VisaraAppShell() {
     } finally {
       setIsOrchestrating(false);
     }
+  };
+
+  const handleDeleteAssistantMessage = async (messageId: string) => {
+    await deleteAssistantMessage(messageId);
+  };
+
+  const handleEditAssistantMessage = async (messageId: string, revisedText: string) => {
+    if (!user || !workspace || !revisedText.trim()) return;
+    const chronological = [...assistantMessages].reverse();
+    const index = chronological.findIndex((message) => message.id === messageId);
+    const original = chronological[index];
+    if (!original || original.role !== 'owner') return;
+    const following = chronological[index + 1];
+    const removeIds = [original.id, ...(following?.role === 'visara' ? [following.id] : [])];
+    await Promise.all(removeIds.map((id) => deleteAssistantMessage(id)));
+    const remainingHistory = assistantMessages.filter((message) => !removeIds.includes(message.id));
+    await handleInstruction(revisedText.trim(), original.inputMode, remainingHistory);
+  };
+
+  const handleRateAssistantResponse = async (messageId: string, rating: 'positive' | 'negative') => {
+    await handleLog('ASSISTANT_RESPONSE_RATED', 'assistant_message', messageId, rating);
   };
 
   const handleApproveTask = async (task: TaskDoc) => {
@@ -675,6 +698,9 @@ function VisaraAppShell() {
               autoSpeak={autoSpeak}
               onToggleAutoSpeak={() => setAutoSpeak((v) => !v)}
               onSendInstruction={handleInstruction}
+              onEditMessage={handleEditAssistantMessage}
+              onDeleteMessage={handleDeleteAssistantMessage}
+              onRateResponse={handleRateAssistantResponse}
               onCreateLiveTask={async (args) => {
                 await createTaskRecord({
                   ownerId: user.uid,

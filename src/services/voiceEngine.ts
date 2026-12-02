@@ -1,7 +1,4 @@
-// VISARA Dual-Mode Voice Engine:
-// 1. Standard Voice Recording -> Gemini 3.5 Transcribe -> Gemini 3.8 TTS WAV Playback
-// 2. Gemini Live Real-Time Bidirectional Audio Call (16kHz PCM input -> 24kHz PCM gapless playback)
-
+// VISARA Dual-Mode Voice Engine
 let activeAudioEl: HTMLAudioElement | null = null;
 
 export function stopSpokenAudio() {
@@ -19,13 +16,18 @@ export async function playVisaraTts(text: string): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text }),
   });
-  if (!res.ok) return;
-  const data = (await res.json()) as { audioBase64?: string };
-  if (!data.audioBase64) return;
-
+  const data = (await res.json()) as { audioBase64?: string; error?: string };
+  if (!res.ok || !data.audioBase64) throw new Error(data.error || 'VISARA could not prepare voice playback.');
   const audio = new Audio(`data:audio/wav;base64,${data.audioBase64}`);
   activeAudioEl = audio;
-  await audio.play().catch(() => {});
+  audio.onended = () => { if (activeAudioEl === audio) activeAudioEl = null; };
+  audio.onerror = () => { if (activeAudioEl === audio) activeAudioEl = null; };
+  try {
+    await audio.play();
+  } catch (error) {
+    activeAudioEl = null;
+    throw new Error(error instanceof Error ? error.message : 'Your browser blocked audio playback. Tap Replay Voice again.');
+  }
 }
 
 export async function transcribeAudioBlob(blob: Blob): Promise<string> {
@@ -33,24 +35,15 @@ export async function transcribeAudioBlob(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(buffer);
   let binary = '';
   const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
+  for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   const audioBase64 = btoa(binary);
-
   const res = await fetch('/api/ai/transcribe', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      audioBase64,
-      mimeType: blob.type || 'audio/webm',
-    }),
+    body: JSON.stringify({ audioBase64, mimeType: blob.type || 'audio/webm' }),
   });
-
   const data = (await res.json()) as { transcript?: string; error?: string };
-  if (!res.ok) {
-    throw new Error(data.error || 'Voice transcription failed');
-  }
+  if (!res.ok) throw new Error(data.error || 'Voice transcription failed');
   return data.transcript || '';
 }
 

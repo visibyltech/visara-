@@ -537,6 +537,14 @@ export async function verifyPaymentRecord(
   }
 }
 
+export async function deleteAssistantMessage(messageId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'assistantMessages', messageId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `assistantMessages/${messageId}`);
+  }
+}
+
 export async function createAssistantMessage(input: Omit<AssistantMessageDoc, 'id'>): Promise<string> {
   const id = makeId('amsg');
   try {
