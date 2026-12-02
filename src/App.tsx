@@ -333,42 +333,53 @@ function VisaraAppShell() {
     text: string,
     mode: 'voice' | 'text' | 'live',
     historyOverride?: AssistantMessageDoc[],
-    imageDataUrl?: string
+    imageDataUrl?: string,
+    persistPrompt = true
   ) => {
     if (!user || !workspace) return;
     setIsOrchestrating(true);
     setActiveNav('assistant');
 
     try {
-      await createAssistantMessage({
-        ownerId: user.uid,
-        workspaceId: workspace.id,
-        role: 'owner',
-        content: text,
-        ...(imageDataUrl ? { attachmentDataUrl: imageDataUrl } : {}),
-        inputMode: mode,
-      });
+      if (persistPrompt) {
+        await createAssistantMessage({
+          ownerId: user.uid,
+          workspaceId: workspace.id,
+          role: 'owner',
+          content: text,
+          ...(imageDataUrl ? { attachmentDataUrl: imageDataUrl } : {}),
+          inputMode: mode,
+        });
+      }
 
-      const res = await fetch('/api/ai/orchestrate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          command: text,
-          ...(imageDataUrl ? { imageDataUrl } : {}),
-          history: (historyOverride || assistantMessages).slice(0, 8).map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
-          knowledgeContext: knowledgeEntries,
-          paymentProfiles,
-          integrationsStatus: {
-            ...integrations,
-            gmailConnected: Boolean(gmailToken),
-          },
-        }),
-      });
-
-      const responseText = await res.text();
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 60000);
+      let res: Response;
+      let responseText = '';
+      try {
+        res = await fetch('/api/ai/orchestrate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            command: text,
+            ...(imageDataUrl ? { imageDataUrl } : {}),
+            history: (historyOverride || assistantMessages).slice(0, 8).map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
+            knowledgeContext: knowledgeEntries,
+            paymentProfiles,
+            integrationsStatus: {
+              ...integrations,
+              gmailConnected: Boolean(gmailToken),
+            },
+          }),
+        });
+        responseText = await res.text();
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
       let plan: (OrchestratorPlan & { error?: string }) | null = null;
       try {
         plan = responseText ? JSON.parse(responseText) : null;
@@ -470,7 +481,9 @@ function VisaraAppShell() {
         });
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'VISARA could not reach its AI service. Please try again.';
+      const message = err instanceof Error && err.name === 'AbortError'
+        ? 'The request took too long and was stopped after 60 seconds. Please tap Retry to try again.'
+        : err instanceof Error ? err.message : 'VISARA could not reach its AI service. Please try again.';
       try {
         await createAssistantMessage({
           ownerId: user.uid,
@@ -488,6 +501,30 @@ function VisaraAppShell() {
     } finally {
       setIsOrchestrating(false);
     }
+  };
+
+  const handleRetryAssistantResponse = async (messageId: string) => {
+    if (!user || !workspace || isOrchestrating) return;
+    const chronological = [...visibleAssistantMessages].reverse();
+    const responseIndex = chronological.findIndex((message) => message.id === messageId);
+    if (responseIndex < 0) return;
+    let promptIndex = -1;
+    for (let index = responseIndex - 1; index >= 0; index -= 1) {
+      if (chronological[index].role === 'owner') {
+        promptIndex = index;
+        break;
+      }
+    }
+    if (promptIndex < 0) return;
+    const originalPrompt = chronological[promptIndex];
+    const earlierHistory = chronological.slice(0, promptIndex).reverse();
+    await handleInstruction(
+      originalPrompt.content,
+      originalPrompt.inputMode,
+      earlierHistory,
+      originalPrompt.attachmentDataUrl,
+      false
+    );
   };
 
   const handleDeleteAssistantMessage = async (messageId: string) => {
@@ -575,9 +612,9 @@ function VisaraAppShell() {
   const awaitingCount = tasks.filter((t) => t.status === 'awaiting_approval').length;
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#050D1E] text-slate-900 dark:text-slate-100 flex">
+    <div className={`min-h-screen bg-slate-50 dark:bg-[#050D1E] text-slate-900 dark:text-slate-100 flex ${activeNav === 'assistant' ? 'overflow-hidden' : ''}`}>
       {/* Desktop Sidebar Navigation */}
-      <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#081229] sticky top-0 h-screen">
+      <aside className={`hidden lg:flex lg:flex-col w-64 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#081229] sticky top-0 h-screen ${activeNav === 'assistant' ? 'lg:hidden' : ''}`}>
         <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-3">
           <img
             src="/assets/aistudio/file_00000000354881f486ec5ea68ab57c9e_4cfbd7c4.png"
@@ -637,7 +674,7 @@ function VisaraAppShell() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Mobile Top Bar (Compact 54px) */}
-        <header className="lg:hidden sticky top-0 z-30 h-14 px-4 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#081229]/90 backdrop-blur-md flex items-center justify-between">
+        {activeNav !== 'assistant' && <header className="lg:hidden sticky top-0 z-30 h-14 px-4 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#081229]/90 backdrop-blur-md flex items-center justify-between">
           <button
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open navigation menu"
@@ -655,7 +692,7 @@ function VisaraAppShell() {
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
-        </header>
+        </header>}
 
         {/* Mobile Slide-Out Navigation Drawer */}
         {mobileMenuOpen && (
@@ -705,7 +742,7 @@ function VisaraAppShell() {
           </div>
         )}
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10">
+        <main className={activeNav === 'assistant' ? 'flex-1 min-w-0 w-full max-w-none m-0 p-0 overflow-hidden' : 'flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10'}>
           {activeNav === 'home' && (
             <HomeDashboard
               ownerName={user.displayName || 'Owner'}
@@ -739,6 +776,7 @@ function VisaraAppShell() {
               onEditMessage={handleEditAssistantMessage}
               onDeleteMessage={handleDeleteAssistantMessage}
               onRateResponse={handleRateAssistantResponse}
+              onRetryResponse={handleRetryAssistantResponse}
               onCreateLiveTask={async (args) => {
                 await createTaskRecord({
                   ownerId: user.uid,
