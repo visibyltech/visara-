@@ -235,7 +235,7 @@ app.post('/api/ai/transcribe', async (req, res) => {
   }
 });
 
-// 4. OpenAI text-to-speech
+// 4. OpenAI Realtime text-to-speech
 app.post('/api/ai/tts', async (req, res) => {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
@@ -247,28 +247,77 @@ app.post('/api/ai/tts', async (req, res) => {
     res.status(400).json({ error: 'Text is required.' });
     return;
   }
+
   try {
-    const upstream = await fetch('https://api.openai.com/v1/audio/speech', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini-tts',
-        voice: 'marin',
-        input: text.slice(0, 4096),
-        instructions: 'Speak in a warm, articulate, confident and natural executive-assistant voice. Use clear international English.',
-        response_format: 'wav',
-      }),
-      signal: AbortSignal.timeout(45000),
+    const pcm = await new Promise<Buffer>((resolve, reject) => {
+      const socket = new WebSocket('wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1', {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      const chunks: Buffer[] = [];
+      let configured = false;
+      let settled = false;
+      const timer = setTimeout(() => finish(new Error('OpenAI speech generation timed out.')), 40000);
+      const finish = (error?: Error, audio?: Buffer) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { socket.close(); } catch {}
+        if (error) reject(error);
+        else if (audio?.length) resolve(audio);
+        else reject(new Error('OpenAI returned no speech audio.'));
+      };
+      socket.on('open', () => socket.send(JSON.stringify({
+        type: 'session.update',
+        session: {
+          type: 'realtime',
+          model: 'gpt-realtime-2.1',
+          output_modalities: ['audio'],
+          instructions: 'Speak the provided text exactly as written. Use a warm, articulate, natural executive-assistant voice. Speak clearly at a natural pace.',
+          audio: { output: { format: { type: 'audio/pcm', rate: 24000 }, voice: 'marin' } },
+        },
+      })));
+      socket.on('message', (raw) => {
+        try {
+          const event = JSON.parse(raw.toString()) as Record<string, any>;
+          if (event.type === 'error') return finish(new Error(event.error?.message || 'OpenAI Realtime speech generation failed.'));
+          if (event.type === 'session.updated' && !configured) {
+            configured = true;
+            socket.send(JSON.stringify({
+              type: 'conversation.item.create',
+              item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: text.slice(0, 4096) }] },
+            }));
+            socket.send(JSON.stringify({ type: 'response.create', response: { output_modalities: ['audio'] } }));
+          }
+          if (event.type === 'response.output_audio.delta' && typeof event.delta === 'string') {
+            chunks.push(Buffer.from(event.delta, 'base64'));
+          }
+          if (event.type === 'response.done') finish(undefined, Buffer.concat(chunks));
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error('Could not read OpenAI speech response.'));
+        }
+      });
+      socket.on('error', (error) => finish(error instanceof Error ? error : new Error('OpenAI voice connection failed.')));
+      socket.on('close', () => { if (!settled) finish(new Error('OpenAI voice connection closed before speech was complete.')); });
     });
-    if (!upstream.ok) {
-      const error = await upstream.json().catch(() => ({})) as { error?: { message?: string } };
-      res.status(upstream.status >= 500 ? 502 : upstream.status).json({ error: error.error?.message || 'OpenAI speech generation failed.' });
-      return;
-    }
-    const audio = Buffer.from(await upstream.arrayBuffer()).toString('base64');
-    res.json({ audioBase64: audio, mimeType: 'audio/wav' });
+
+    const header = Buffer.alloc(44);
+    header.write('RIFF', 0);
+    header.writeUInt32LE(36 + pcm.length, 4);
+    header.write('WAVE', 8);
+    header.write('fmt ', 12);
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(1, 22);
+    header.writeUInt32LE(24000, 24);
+    header.writeUInt32LE(48000, 28);
+    header.writeUInt16LE(2, 32);
+    header.writeUInt16LE(16, 34);
+    header.write('data', 36);
+    header.writeUInt32LE(pcm.length, 40);
+    const wav = Buffer.concat([header, pcm]);
+    res.json({ audioBase64: wav.toString('base64'), mimeType: 'audio/wav', voice: 'marin' });
   } catch (err) {
-    console.error('OpenAI TTS error:', err);
+    console.error('OpenAI Realtime TTS error:', err);
     res.status(502).json({ error: err instanceof Error ? err.message : 'Speech synthesis failed.' });
   }
 });
