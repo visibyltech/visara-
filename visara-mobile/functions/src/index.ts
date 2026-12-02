@@ -5,7 +5,8 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 initializeApp();
-const db = getFirestore();
+const FIRESTORE_DATABASE_ID = 'ai-studio-b8862111-7079-4265-8b17-82d5d04da21e';
+const db = getFirestore(undefined, FIRESTORE_DATABASE_ID);
 
 /**
  * 1. Persistent Follow-up Engine (runs every 15 minutes even when mobile app is closed).
@@ -158,7 +159,7 @@ async function notifyTaskOwner(ownerId: string, taskId: string, title: string, b
 }
 
 /** Notify on creation when a task immediately requires owner approval. */
-export const onTaskCreatedNotifyOwner = onDocumentCreated('tasks/{taskId}', async (event) => {
+export const onTaskCreatedNotifyOwner = onDocumentCreated({ document: 'tasks/{taskId}', database: FIRESTORE_DATABASE_ID }, async (event) => {
   const task = event.data?.data();
   if (!task || task.status !== 'awaiting_approval' || !task.ownerId) return;
   await notifyTaskOwner(
@@ -171,7 +172,7 @@ export const onTaskCreatedNotifyOwner = onDocumentCreated('tasks/{taskId}', asyn
 });
 
 /** Notify when a task transitions to completed, failed, or awaiting approval. */
-export const onTaskStatusChangedNotifyOwner = onDocumentUpdated('tasks/{taskId}', async (event) => {
+export const onTaskStatusChangedNotifyOwner = onDocumentUpdated({ document: 'tasks/{taskId}', database: FIRESTORE_DATABASE_ID }, async (event) => {
   const before = event.data?.before.data();
   const after = event.data?.after.data();
   if (!before || !after || before.status === after.status || !after.ownerId) return;
