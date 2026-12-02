@@ -16,7 +16,10 @@ export async function playVisaraTts(text: string): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text }),
   });
-  const data = (await res.json()) as { audioBase64?: string; error?: string };
+  const raw = await res.text();
+  let data: { audioBase64?: string; error?: string };
+  try { data = JSON.parse(raw) as { audioBase64?: string; error?: string }; }
+  catch { throw new Error(`Voice service returned an invalid response (HTTP ${res.status}). Please try again shortly.`); }
   if (!res.ok || !data.audioBase64) throw new Error(data.error || 'VISARA could not prepare voice playback.');
   const audio = new Audio(`data:audio/wav;base64,${data.audioBase64}`);
   activeAudioEl = audio;
@@ -42,7 +45,10 @@ export async function transcribeAudioBlob(blob: Blob): Promise<string> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ audioBase64, mimeType: blob.type || 'audio/webm' }),
   });
-  const data = (await res.json()) as { transcript?: string; error?: string };
+  const raw = await res.text();
+  let data: { transcript?: string; error?: string };
+  try { data = JSON.parse(raw) as { transcript?: string; error?: string }; }
+  catch { throw new Error(`Voice recognition service returned an invalid response (HTTP ${res.status}). Please try again shortly.`); }
   if (!res.ok) throw new Error(data.error || 'Voice transcription failed');
   return data.transcript || '';
 }
