@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "VISARA – Personal AI Employee",
+  "short_name": "VISARA",
+  "description": "Your personal AI assistant by VISIBYL TECHNOLOGIES",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#050D1E",
+  "theme_color": "#071936",
+  "icons": [
+    {
+      "src": "/visara-logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/visara-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
