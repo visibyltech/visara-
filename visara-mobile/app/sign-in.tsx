@@ -6,6 +6,7 @@ import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { Ionicons } from '@expo/vector-icons';
 import { auth } from '../src/config/firebase';
 import { VisaraColors } from '../src/config/theme';
+import firebaseConfig from '../../firebase-applet-config.json';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -15,7 +16,7 @@ export default function SignInScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [request, response, promptAsync] = Google.useAuthRequest({
-    webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+    webClientId: firebaseConfig.oAuthClientId,
     androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID,
     scopes: ['openid', 'profile', 'email'],
   });
