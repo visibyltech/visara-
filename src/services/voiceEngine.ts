@@ -72,7 +72,7 @@ export interface LiveSessionHandlers {
   onToolTriggered: (tool: { id?: string; name?: string; args?: Record<string, unknown> }) => void;
 }
 
-export class GeminiLiveSessionClient {
+export class OpenAILiveSessionClient {
   private ws: WebSocket | null = null;
   private inputCtx: AudioContext | null = null;
   private outputCtx: AudioContext | null = null;
@@ -87,7 +87,7 @@ export class GeminiLiveSessionClient {
     const ws = new WebSocket(`${protocol}//${window.location.host}/api/live`);
     this.ws = ws;
 
-    this.inputCtx = new AudioContext({ sampleRate: 16000 });
+    this.inputCtx = new AudioContext({ sampleRate: 24000 });
     this.outputCtx = new AudioContext({ sampleRate: 24000 });
     this.nextStartTime = this.outputCtx.currentTime;
 
