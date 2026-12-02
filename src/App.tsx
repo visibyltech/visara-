@@ -369,27 +369,32 @@ function VisaraAppShell() {
         return;
       }
 
-      const initialStatus = plan.requiresApproval ? 'awaiting_approval' : 'completed';
-      const taskId = await createTaskRecord({
-        ownerId: user.uid,
-        workspaceId: workspace.id,
-        description: plan.taskDescription || text,
-        agentName: plan.agentName,
-        status: initialStatus,
-        requiresApproval: plan.requiresApproval,
-        actionType: plan.actionType,
-        actionSummary: plan.actionSummary,
-        resultSummary: plan.draftBody || plan.spokenReply,
-        history: [
-          {
-            at: new Date().toISOString(),
-            status: initialStatus,
-            note: plan.requiresApproval
-              ? 'Queued for owner confirmation.'
-              : 'Completed by VISARA Orchestrator.',
-          },
-        ],
-      });
+      // Normal questions and conversational replies are messages, not tasks.
+      const shouldCreateTask = plan.requiresApproval || plan.actionType !== 'none';
+      let taskId: string | undefined;
+      if (shouldCreateTask) {
+        const initialStatus = plan.requiresApproval ? 'awaiting_approval' : 'completed';
+        taskId = await createTaskRecord({
+          ownerId: user.uid,
+          workspaceId: workspace.id,
+          description: plan.taskDescription || text,
+          agentName: plan.agentName,
+          status: initialStatus,
+          requiresApproval: plan.requiresApproval,
+          actionType: plan.actionType,
+          actionSummary: plan.actionSummary,
+          resultSummary: plan.draftBody || plan.spokenReply,
+          history: [
+            {
+              at: new Date().toISOString(),
+              status: initialStatus,
+              note: plan.requiresApproval
+                ? 'Queued for owner confirmation.'
+                : 'Completed by VISARA Orchestrator.',
+            },
+          ],
+        });
+      }
 
       await createAssistantMessage({
         ownerId: user.uid,
@@ -397,16 +402,18 @@ function VisaraAppShell() {
         role: 'visara',
         content: plan.spokenReply,
         agentUsed: plan.agentName,
-        taskId,
+        ...(taskId ? { taskId } : {}),
         inputMode: mode,
       });
 
-      await handleLog(
-        'AI_ORCHESTRATED',
-        'task',
-        taskId,
-        `${plan.agentName}: ${plan.taskDescription}`
-      );
+      if (taskId) {
+        await handleLog(
+          'AI_ORCHESTRATED',
+          'task',
+          taskId,
+          `${plan.agentName}: ${plan.taskDescription}`
+        );
+      }
 
       if (autoSpeak && plan.spokenReply) {
         playVisaraTts(plan.spokenReply).catch(() => {});
