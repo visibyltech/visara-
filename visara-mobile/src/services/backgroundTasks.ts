@@ -1,21 +1,9 @@
 import * as Notifications from 'expo-notifications';
-import * as TaskManager from 'expo-task-manager';
-import * as BackgroundFetch from 'expo-background-fetch';
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
-
-export const VISARA_BACKGROUND_SYNC_TASK = 'VISARA_BACKGROUND_SYNC_TASK';
-
-TaskManager.defineTask(VISARA_BACKGROUND_SYNC_TASK, async () => {
-  try {
-    return BackgroundFetch.BackgroundFetchResult.NoData;
-  } catch {
-    return BackgroundFetch.BackgroundFetchResult.Failed;
-  }
-});
 
 export async function registerPushAndBackgroundTasks(ownerId: string): Promise<string | null> {
   if (Platform.OS === 'android') {
@@ -28,11 +16,9 @@ export async function registerPushAndBackgroundTasks(ownerId: string): Promise<s
     });
   }
 
-  const permission = await Notifications.getPermissionsAsync();
-  const status = permission.granted
-    ? 'granted'
-    : (await Notifications.requestPermissionsAsync()).status;
-  if (status !== 'granted') return null;
+  const current = await Notifications.getPermissionsAsync();
+  const permission = current.granted ? current : await Notifications.requestPermissionsAsync();
+  if (!permission.granted) return null;
 
   const projectId =
     Constants.easConfig?.projectId ||
