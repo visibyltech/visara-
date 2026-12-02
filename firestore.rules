@@ -1,0 +1,475 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwnerExisting() {
+      return isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+
+    function isOwnerImmutable() {
+      return incoming().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // 1. Workspaces
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['ownerId', 'ownerEmail', 'companyName', 'assistantName', 'theme', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'ownerEmail', 'companyName', 'assistantName', 'activeBusinessProfileId', 'theme', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStr(data.ownerEmail, 3, 200)
+        && isStr(data.companyName, 1, 120)
+        && isStr(data.assistantName, 1, 60)
+        && data.theme in ['light', 'dark']
+        && (!('activeBusinessProfileId' in data) || isStr(data.activeBusinessProfileId, 0, 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(workspaceId) && isValidWorkspace(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(workspaceId) && isValidWorkspace(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'assistantName', 'activeBusinessProfileId', 'theme', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. Business Profiles
+    function isValidBusinessProfile(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'name', 'industry', 'website', 'servicesSummary', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && isStr(data.name, 1, 120)
+        && (!('industry' in data) || isStr(data.industry, 0, 100))
+        && (!('website' in data) || isStr(data.website, 0, 240))
+        && (!('servicesSummary' in data) || isStr(data.servicesSummary, 0, 2000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /businessProfiles/{profileId} {
+      allow get: if isValidId(profileId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(profileId) && isValidBusinessProfile(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(profileId) && isValidBusinessProfile(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'industry', 'website', 'servicesSummary', 'updatedAt']);
+      allow delete: if isValidId(profileId) && isOwnerExisting();
+    }
+
+    // 3. Tasks (Central AI Operations)
+    function isValidTask(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'description', 'agentName', 'status', 'requiresApproval', 'history', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'description', 'agentName', 'status', 'requiresApproval', 'actionType', 'actionSummary', 'resultSummary', 'errorMessage', 'history', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && isStr(data.description, 1, 1000)
+        && data.agentName in [
+          'Personal Assistant Agent',
+          'Sales and Lead Generation Agent',
+          'WhatsApp Communication Agent',
+          'Email Management Agent',
+          'Social Media Management Agent',
+          'Research Agent',
+          'Administrative Agent',
+          'Finance Operations Agent'
+        ]
+        && data.status in ['pending', 'awaiting_approval', 'running', 'completed', 'failed', 'cancelled']
+        && data.requiresApproval is bool
+        && (!('actionType' in data) || isStr(data.actionType, 0, 80))
+        && (!('actionSummary' in data) || isStr(data.actionSummary, 0, 1000))
+        && (!('resultSummary' in data) || isStr(data.resultSummary, 0, 4000))
+        && (!('errorMessage' in data) || isStr(data.errorMessage, 0, 1000))
+        && data.history is list && data.history.size() <= 30 && (data.history.size() == 0 || data.history[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isValidId(taskId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(taskId) && isValidTask(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(taskId) && isValidTask(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && existing().status != 'completed'
+        && existing().status != 'cancelled'
+        && (
+          // Action: Approve / Execute / Complete / Fail / Cancel
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resultSummary', 'errorMessage', 'history', 'updatedAt'])
+        );
+      allow delete: if isValidId(taskId) && isOwnerExisting() && existing().status in ['completed', 'cancelled', 'failed'];
+    }
+
+    // 4. Leads
+    function isValidLead(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'businessName', 'status', 'optedOut', 'source', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'placeId', 'businessName', 'category', 'location', 'address', 'phone', 'website', 'googleMapsUri', 'rating', 'status', 'notes', 'optedOut', 'source', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && (!('placeId' in data) || isStr(data.placeId, 0, 200))
+        && isStr(data.businessName, 1, 200)
+        && (!('category' in data) || isStr(data.category, 0, 100))
+        && (!('location' in data) || isStr(data.location, 0, 200))
+        && (!('address' in data) || isStr(data.address, 0, 300))
+        && (!('phone' in data) || isStr(data.phone, 0, 50))
+        && (!('website' in data) || isStr(data.website, 0, 300))
+        && (!('googleMapsUri' in data) || isStr(data.googleMapsUri, 0, 500))
+        && (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5))
+        && data.status in ['new', 'qualified', 'contacted', 'converted', 'opted_out']
+        && (!('notes' in data) || isStr(data.notes, 0, 1500))
+        && data.optedOut is bool
+        && isStr(data.source, 1, 60)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /leads/{leadId} {
+      allow get: if isValidId(leadId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(leadId) && isValidLead(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(leadId) && isValidLead(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'optedOut', 'phone', 'website', 'updatedAt']);
+      allow delete: if isValidId(leadId) && isOwnerExisting();
+    }
+
+    // 5. Conversations & Messages Subcollection (Master Gate)
+    function isValidConversation(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'channel', 'accountLabel', 'contactName', 'contactHandle', 'humanTakeover', 'optedOut', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'channel', 'accountLabel', 'contactName', 'contactHandle', 'lastMessage', 'aiSummary', 'humanTakeover', 'optedOut', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && data.channel in ['whatsapp', 'email', 'instagram', 'facebook']
+        && isStr(data.accountLabel, 1, 120)
+        && isStr(data.contactName, 1, 160)
+        && isStr(data.contactHandle, 1, 160)
+        && (!('lastMessage' in data) || isStr(data.lastMessage, 0, 1000))
+        && (!('aiSummary' in data) || isStr(data.aiSummary, 0, 1500))
+        && data.humanTakeover is bool
+        && data.optedOut is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversationMessage(data) {
+      return data.keys().hasAll(['ownerId', 'sender', 'body', 'status', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'sender', 'body', 'status', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.sender in ['customer', 'visara', 'owner']
+        && isStr(data.body, 1, 4000)
+        && data.status in ['received', 'draft', 'queued', 'sent', 'failed']
+        && data.createdAt is timestamp;
+    }
+
+    match /conversations/{conversationId} {
+      allow get: if isValidId(conversationId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(conversationId) && isValidConversation(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(conversationId) && isValidConversation(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'aiSummary', 'humanTakeover', 'optedOut', 'updatedAt']);
+      allow delete: if isValidId(conversationId) && isOwnerExisting();
+
+      match /messages/{messageId} {
+        allow get: if isValidId(conversationId) && isValidId(messageId) && isOwnerExisting()
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isSignedIn() && isValidId(conversationId) && isValidId(messageId)
+          && isValidConversationMessage(incoming())
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.ownerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // 6. Social Posts
+    function isValidSocialPost(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'platform', 'profileName', 'caption', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'platform', 'profileName', 'caption', 'scheduledFor', 'status', 'externalPostId', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && data.platform in ['instagram', 'facebook']
+        && isStr(data.profileName, 1, 120)
+        && isStr(data.caption, 1, 2200)
+        && (!('scheduledFor' in data) || isStr(data.scheduledFor, 0, 64))
+        && data.status in ['draft', 'scheduled', 'published', 'failed']
+        && (!('externalPostId' in data) || isStr(data.externalPostId, 0, 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /socialPosts/{postId} {
+      allow get: if isValidId(postId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(postId) && isValidSocialPost(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(postId) && isValidSocialPost(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && existing().status != 'published'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'scheduledFor', 'status', 'externalPostId', 'updatedAt']);
+      allow delete: if isValidId(postId) && isOwnerExisting();
+    }
+
+    // 7. Campaigns
+    function isValidCampaign(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'title', 'channel', 'targetCount', 'sentCount', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'title', 'channel', 'templateName', 'targetCount', 'sentCount', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && isStr(data.title, 1, 160)
+        && data.channel in ['whatsapp', 'email']
+        && (!('templateName' in data) || isStr(data.templateName, 0, 120))
+        && data.targetCount is number && data.targetCount >= 0
+        && data.sentCount is number && data.sentCount >= 0
+        && data.status in ['draft', 'approved', 'running', 'completed', 'paused']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /campaigns/{campaignId} {
+      allow get: if isValidId(campaignId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(campaignId) && isValidCampaign(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(campaignId) && isValidCampaign(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && existing().status != 'completed'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sentCount', 'targetCount', 'templateName', 'updatedAt']);
+      allow delete: if isValidId(campaignId) && isOwnerExisting();
+    }
+
+    // 8. Follow-ups
+    function isValidFollowup(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'contactName', 'channel', 'messageDraft', 'dueAt', 'status', 'stopOnReply', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'contactName', 'contactHandle', 'channel', 'messageDraft', 'dueAt', 'status', 'stopOnReply', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && isStr(data.contactName, 1, 160)
+        && (!('contactHandle' in data) || isStr(data.contactHandle, 0, 160))
+        && data.channel in ['whatsapp', 'email']
+        && isStr(data.messageDraft, 1, 2000)
+        && isStr(data.dueAt, 1, 64)
+        && data.status in ['scheduled', 'awaiting_approval', 'sent', 'stopped_replied', 'stopped_opted_out', 'failed']
+        && data.stopOnReply is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /followups/{followupId} {
+      allow get: if isValidId(followupId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(followupId) && isValidFollowup(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(followupId) && isValidFollowup(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && existing().status != 'sent'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'messageDraft', 'dueAt', 'stopOnReply', 'updatedAt']);
+      allow delete: if isValidId(followupId) && isOwnerExisting();
+    }
+
+    // 9. Knowledge Base
+    function isValidKnowledgeEntry(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'category', 'title', 'content', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'businessProfileId', 'category', 'title', 'content', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && (!('businessProfileId' in data) || isStr(data.businessProfileId, 0, 128))
+        && data.category in ['company', 'services', 'pricing', 'faq', 'sales_script', 'product', 'policy', 'website']
+        && isStr(data.title, 1, 200)
+        && isStr(data.content, 1, 6000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /knowledgeBase/{entryId} {
+      allow get: if isValidId(entryId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(entryId) && isValidKnowledgeEntry(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(entryId) && isValidKnowledgeEntry(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'title', 'content', 'businessProfileId', 'updatedAt']);
+      allow delete: if isValidId(entryId) && isOwnerExisting();
+    }
+
+    // 10. Payment Profiles
+    function isValidPaymentProfile(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'businessName', 'bankName', 'accountNumber', 'accountName', 'instructions', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'businessName', 'bankName', 'accountNumber', 'accountName', 'servicePrices', 'instructions', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && isStr(data.businessName, 1, 160)
+        && isStr(data.bankName, 1, 120)
+        && isStr(data.accountNumber, 4, 40)
+        && isStr(data.accountName, 1, 160)
+        && (!('servicePrices' in data) || isStr(data.servicePrices, 0, 1500))
+        && isStr(data.instructions, 1, 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /paymentProfiles/{profileId} {
+      allow get: if isValidId(profileId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(profileId) && isValidPaymentProfile(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(profileId) && isValidPaymentProfile(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'bankName', 'accountNumber', 'accountName', 'servicePrices', 'instructions', 'updatedAt']);
+      allow delete: if isValidId(profileId) && isOwnerExisting();
+    }
+
+    // 11. Payment Records
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'customerName', 'amount', 'currency', 'reference', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'customerName', 'amount', 'currency', 'reference', 'evidenceNote', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && isStr(data.customerName, 1, 160)
+        && data.amount is number && data.amount > 0
+        && isStr(data.currency, 3, 10)
+        && isStr(data.reference, 1, 120)
+        && (!('evidenceNote' in data) || isStr(data.evidenceNote, 0, 1000))
+        && data.status in ['pending_verification', 'verified', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /paymentRecords/{recordId} {
+      allow get: if isValidId(recordId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(recordId) && isValidPaymentRecord(incoming())
+        && incoming().status == 'pending_verification'
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(recordId) && isValidPaymentRecord(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && existing().status == 'pending_verification'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'evidenceNote', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 12. Assistant Conversation Messages
+    function isValidAssistantMessage(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'role', 'content', 'inputMode', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'role', 'content', 'agentUsed', 'taskId', 'inputMode', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && data.role in ['owner', 'visara']
+        && isStr(data.content, 1, 6000)
+        && (!('agentUsed' in data) || isStr(data.agentUsed, 0, 100))
+        && (!('taskId' in data) || isStr(data.taskId, 0, 128))
+        && data.inputMode in ['voice', 'text', 'live']
+        && data.createdAt is timestamp;
+    }
+
+    match /assistantMessages/{messageId} {
+      allow get: if isValidId(messageId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(messageId) && isValidAssistantMessage(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if false;
+      allow delete: if isValidId(messageId) && isOwnerExisting();
+    }
+
+    // 13. Immutable Activity Logs
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'actorEmail', 'action', 'targetType', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && isStr(data.actorEmail, 3, 200)
+        && isStr(data.action, 1, 120)
+        && isStr(data.targetType, 1, 80)
+        && (!('targetId' in data) || isStr(data.targetId, 0, 128))
+        && (!('details' in data) || isStr(data.details, 0, 1000))
+        && data.createdAt is timestamp;
+    }
+
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(logId) && isValidActivityLog(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 14. Integration Account Identities (Non-Secret)
+    function isValidIntegrationAccount(data) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'provider', 'accountLabel', 'isEnabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'provider', 'accountLabel', 'externalIdentifier', 'isEnabled', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.workspaceId)
+        && data.provider in ['whatsapp_business', 'gmail', 'facebook_page', 'instagram_pro', 'google_places']
+        && isStr(data.accountLabel, 1, 120)
+        && (!('externalIdentifier' in data) || isStr(data.externalIdentifier, 0, 160))
+        && data.isEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /integrationAccounts/{accountId} {
+      allow get: if isValidId(accountId) && isOwnerExisting();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(accountId) && isValidIntegrationAccount(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/$(incoming().workspaceId));
+      allow update: if isValidId(accountId) && isValidIntegrationAccount(incoming()) && isOwnerExisting() && isOwnerImmutable()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['accountLabel', 'externalIdentifier', 'isEnabled', 'updatedAt']);
+      allow delete: if isValidId(accountId) && isOwnerExisting();
+    }
+  }
+}

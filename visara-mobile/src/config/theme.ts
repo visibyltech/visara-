@@ -1,0 +1,26 @@
+export const VisaraColors = {
+  light: {
+    background: '#F8FAFC',
+    surface: '#FFFFFF',
+    navy: '#0B1B3A',
+    accent: '#2563EB',
+    text: '#0F172A',
+    muted: '#64748B',
+    border: '#E2E8F0',
+    success: '#16A34A',
+    warning: '#D97706',
+    danger: '#DC2626',
+  },
+  dark: {
+    background: '#050D1E',
+    surface: '#0B1730',
+    navy: '#081229',
+    accent: '#38BDF8',
+    text: '#F8FAFC',
+    muted: '#94A3B8',
+    border: '#1E293B',
+    success: '#4ADE80',
+    warning: '#FBBF24',
+    danger: '#F87171',
+  },
+};

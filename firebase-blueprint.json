@@ -1,0 +1,302 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Private owner workspace root designed for future multi-tenant SaaS scaling.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "assistantName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "activeBusinessProfileId": { "type": "string", "maxLength": 128 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerEmail", "companyName", "assistantName", "theme", "createdAt", "updatedAt"]
+    },
+    "BusinessProfile": {
+      "title": "BusinessProfile",
+      "description": "Business identity profile managed by the owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "industry": { "type": "string", "maxLength": 100 },
+        "website": { "type": "string", "maxLength": 240 },
+        "servicesSummary": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "name", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Central AI operation and delegated agent task.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "agentName": {
+          "type": "string",
+          "enum": [
+            "Personal Assistant Agent",
+            "Sales and Lead Generation Agent",
+            "WhatsApp Communication Agent",
+            "Email Management Agent",
+            "Social Media Management Agent",
+            "Research Agent",
+            "Administrative Agent",
+            "Finance Operations Agent"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "awaiting_approval", "running", "completed", "failed", "cancelled"]
+        },
+        "requiresApproval": { "type": "boolean" },
+        "actionType": { "type": "string", "maxLength": 80 },
+        "actionSummary": { "type": "string", "maxLength": 1000 },
+        "resultSummary": { "type": "string", "maxLength": 4000 },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "description", "agentName", "status", "requiresApproval", "history", "createdAt", "updatedAt"]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "Permitted business lead discovered via Google Places or added manually.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "placeId": { "type": "string", "maxLength": 200 },
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 100 },
+        "location": { "type": "string", "maxLength": 200 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 50 },
+        "website": { "type": "string", "maxLength": 300 },
+        "googleMapsUri": { "type": "string", "maxLength": 500 },
+        "rating": { "type": "number" },
+        "status": { "type": "string", "enum": ["new", "qualified", "contacted", "converted", "opted_out"] },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "optedOut": { "type": "boolean" },
+        "source": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "businessName", "status", "optedOut", "source", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Unified customer conversation across WhatsApp Business or Email.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["whatsapp", "email", "instagram", "facebook"] },
+        "accountLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "contactName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "contactHandle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "lastMessage": { "type": "string", "maxLength": 1000 },
+        "aiSummary": { "type": "string", "maxLength": 1500 },
+        "humanTakeover": { "type": "boolean" },
+        "optedOut": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "channel", "accountLabel", "contactName", "contactHandle", "humanTakeover", "optedOut", "createdAt", "updatedAt"]
+    },
+    "ConversationMessage": {
+      "title": "ConversationMessage",
+      "description": "Individual message inside a conversation subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sender": { "type": "string", "enum": ["customer", "visara", "owner"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["received", "draft", "queued", "sent", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sender", "body", "status", "createdAt"]
+    },
+    "SocialPost": {
+      "title": "SocialPost",
+      "description": "Scheduled or published post for Facebook Pages or Instagram Professional.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "platform": { "type": "string", "enum": ["instagram", "facebook"] },
+        "profileName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "caption": { "type": "string", "minLength": 1, "maxLength": 2200 },
+        "scheduledFor": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "published", "failed"] },
+        "externalPostId": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "platform", "profileName", "caption", "status", "createdAt", "updatedAt"]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Approved outreach campaign adhering to consent and template rules.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "channel": { "type": "string", "enum": ["whatsapp", "email"] },
+        "templateName": { "type": "string", "maxLength": 120 },
+        "targetCount": { "type": "number" },
+        "sentCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "approved", "running", "completed", "paused"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "title", "channel", "targetCount", "sentCount", "status", "createdAt", "updatedAt"]
+    },
+    "Followup": {
+      "title": "Followup",
+      "description": "Scheduled follow-up executed by Cloud Functions when due.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "contactName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "contactHandle": { "type": "string", "maxLength": 160 },
+        "channel": { "type": "string", "enum": ["whatsapp", "email"] },
+        "messageDraft": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "dueAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["scheduled", "awaiting_approval", "sent", "stopped_replied", "stopped_opted_out", "failed"] },
+        "stopOnReply": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "contactName", "channel", "messageDraft", "dueAt", "status", "stopOnReply", "createdAt", "updatedAt"]
+    },
+    "KnowledgeEntry": {
+      "title": "KnowledgeEntry",
+      "description": "Business knowledge base item used by VISARA agents.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "businessProfileId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["company", "services", "pricing", "faq", "sales_script", "product", "policy", "website"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 6000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "category", "title", "content", "createdAt", "updatedAt"]
+    },
+    "PaymentProfile": {
+      "title": "PaymentProfile",
+      "description": "Verified owner-configured bank and payment instructions.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "bankName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "accountNumber": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "accountName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "servicePrices": { "type": "string", "maxLength": 1500 },
+        "instructions": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "businessName", "bankName", "accountNumber", "accountName", "instructions", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Customer payment evidence and explicit verification record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 10 },
+        "reference": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "evidenceNote": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending_verification", "verified", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "customerName", "amount", "currency", "reference", "status", "createdAt", "updatedAt"]
+    },
+    "AssistantMessage": {
+      "title": "AssistantMessage",
+      "description": "Voice or text conversation turn with VISARA.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["owner", "visara"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 6000 },
+        "agentUsed": { "type": "string", "maxLength": 100 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "inputMode": { "type": "string", "enum": ["voice", "text", "live"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "role", "content", "inputMode", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable audit log of owner and AI agent actions.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "actorEmail", "action", "targetType", "createdAt"]
+    },
+    "IntegrationAccount": {
+      "title": "IntegrationAccount",
+      "description": "Connected channel identity metadata (never stores raw API secrets).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "provider": { "type": "string", "enum": ["whatsapp_business", "gmail", "facebook_page", "instagram_pro", "google_places"] },
+        "accountLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "externalIdentifier": { "type": "string", "maxLength": 160 },
+        "isEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "provider", "accountLabel", "isEnabled", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/workspaces/{workspaceId}": { "schema": { "$ref": "#/entities/Workspace" }, "description": "Owner workspace configuration." },
+    "/businessProfiles/{profileId}": { "schema": { "$ref": "#/entities/BusinessProfile" }, "description": "Business identities." },
+    "/tasks/{taskId}": { "schema": { "$ref": "#/entities/Task" }, "description": "AI task center records." },
+    "/leads/{leadId}": { "schema": { "$ref": "#/entities/Lead" }, "description": "Business leads and CRM status." },
+    "/conversations/{conversationId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "Unified inbox conversations." },
+    "/conversations/{conversationId}/messages/{messageId}": { "schema": { "$ref": "#/entities/ConversationMessage" }, "description": "Messages inside a conversation." },
+    "/socialPosts/{postId}": { "schema": { "$ref": "#/entities/SocialPost" }, "description": "Scheduled and published social posts." },
+    "/campaigns/{campaignId}": { "schema": { "$ref": "#/entities/Campaign" }, "description": "Approved outreach campaigns." },
+    "/followups/{followupId}": { "schema": { "$ref": "#/entities/Followup" }, "description": "Scheduled follow-ups." },
+    "/knowledgeBase/{entryId}": { "schema": { "$ref": "#/entities/KnowledgeEntry" }, "description": "Owner knowledge base entries." },
+    "/paymentProfiles/{profileId}": { "schema": { "$ref": "#/entities/PaymentProfile" }, "description": "Verified payment account configs." },
+    "/paymentRecords/{recordId}": { "schema": { "$ref": "#/entities/PaymentRecord" }, "description": "Payment verification records." },
+    "/assistantMessages/{messageId}": { "schema": { "$ref": "#/entities/AssistantMessage" }, "description": "VISARA conversation history." },
+    "/activityLogs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Immutable security & action logs." },
+    "/integrationAccounts/{accountId}": { "schema": { "$ref": "#/entities/IntegrationAccount" }, "description": "Connected channel identities." }
+  }
+}

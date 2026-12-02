@@ -1,0 +1,6 @@
+{
+  "name": "VISARA – Personal AI Employee",
+  "description": "Private, voice-first Personal AI Employee by VISIBYL TECHNOLOGIES with multi-agent orchestration, React Native Expo mobile codebase, Firebase persistence, and Gemini Live voice.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
