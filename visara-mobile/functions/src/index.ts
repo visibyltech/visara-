@@ -130,30 +130,65 @@ export const whatsappCloudWebhook = onRequest(async (req, res) => {
   res.sendStatus(200);
 });
 
-/**
- * 4. Owner Push Notification Trigger via Expo Push API when an action awaits approval.
- */
-export const onTaskAwaitingApproval = onDocumentCreated('tasks/{taskId}', async (event) => {
-  const data = event.data?.data();
-  if (!data || data.status !== 'awaiting_approval') return;
+/** Send a push notification to every registered phone belonging to the task owner. */
+async function notifyTaskOwner(ownerId: string, taskId: string, title: string, body: string, status: string) {
+  const devices = await db.collection('pushDevices').where('ownerId', '==', ownerId).get();
+  const messages = devices.docs.map((device) => ({
+    to: device.data().expoPushToken,
+    title,
+    body,
+    sound: 'default',
+    priority: 'high',
+    channelId: 'task-updates',
+    data: { taskId, status, screen: 'tasks' },
+  })).filter((message) => typeof message.to === 'string' && message.to.length > 0);
 
-  const pushTokensSnap = await db
-    .collection('integrationAccounts')
-    .where('ownerId', '==', data.ownerId)
-    .where('provider', '==', 'expo_push')
-    .get();
-
-  for (const tDoc of pushTokensSnap.docs) {
-    const token = tDoc.data().externalIdentifier;
-    if (!token) continue;
-    await fetch('https://exp.host/--/api/v2/push/send', {
+  for (let i = 0; i < messages.length; i += 100) {
+    const batch = messages.slice(i, i + 100);
+    if (batch.length === 0) continue;
+    const response = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        to: token,
-        title: `VISARA Approval Required (${data.agentName})`,
-        body: data.description,
-      }),
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(batch),
     });
+    if (!response.ok) {
+      console.error('VISARA push delivery failed:', response.status, await response.text());
+    }
   }
+}
+
+/** Notify on creation when a task immediately requires owner approval. */
+export const onTaskCreatedNotifyOwner = onDocumentCreated('tasks/{taskId}', async (event) => {
+  const task = event.data?.data();
+  if (!task || task.status !== 'awaiting_approval' || !task.ownerId) return;
+  await notifyTaskOwner(
+    task.ownerId,
+    event.params.taskId,
+    'VISARA needs your approval',
+    task.description || 'A task is waiting for your review.',
+    task.status
+  );
+});
+
+/** Notify when a task transitions to completed, failed, or awaiting approval. */
+export const onTaskStatusChangedNotifyOwner = onDocumentUpdated('tasks/{taskId}', async (event) => {
+  const before = event.data?.before.data();
+  const after = event.data?.after.data();
+  if (!before || !after || before.status === after.status || !after.ownerId) return;
+
+  const status = String(after.status || '');
+  if (!['completed', 'failed', 'awaiting_approval'].includes(status)) return;
+
+  const title = status === 'completed'
+    ? 'VISARA task completed'
+    : status === 'failed'
+      ? 'VISARA task needs attention'
+      : 'VISARA approval required';
+  const detail = status === 'completed'
+    ? (after.resultSummary || 'Your assigned task was completed successfully.')
+    : status === 'failed'
+      ? (after.errorMessage || 'A task failed. Open VISARA to review it.')
+      : (after.description || 'A task is waiting for your approval.');
+
+  await notifyTaskOwner(after.ownerId, event.params.taskId, title, detail, status);
 });
