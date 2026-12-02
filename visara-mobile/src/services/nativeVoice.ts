@@ -1,5 +1,5 @@
 import { Audio } from 'expo-av';
-import * as Speech from 'expo-speech';
+import { Audio } from 'expo-av';
 import { VISARA_BACKEND_URL } from '../config/firebase';
 
 let activeRecording: Audio.Recording | null = null;
@@ -50,15 +50,29 @@ export async function stopNativeMicRecording(): Promise<string> {
   return data.transcript || '';
 }
 
+let activeSpeech: Audio.Sound | null = null;
+
 export async function speakVisaraResponse(text: string): Promise<void> {
-  Speech.stop();
-  Speech.speak(text, {
-    language: 'en-US',
-    pitch: 1.02,
-    rate: 0.98,
+  await interruptVisaraSpeech();
+  const response = await fetch(`${VISARA_BACKEND_URL}/api/ai/tts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  const data = await response.json() as { audioBase64?: string; error?: string };
+  if (!response.ok || !data.audioBase64) {
+    throw new Error(data.error || 'VISARA could not generate speech.');
+  }
+  const sound = new Audio.Sound();
+  activeSpeech = sound;
+  await sound.loadAsync({ uri: `data:audio/wav;base64,${data.audioBase64}` });
+  await sound.playAsync();
+  sound.setOnPlaybackStatusUpdate((status) => {
+    if (status.isLoaded && status.didJustFinish) {
+      sound.unloadAsync().catch(() => {});
+      if (activeSpeech === sound) activeSpeech = null;
+    }
   });
 }
 
-export function interruptVisaraSpeech(): void {
-  Speech.stop();
-}
+export async function interruptVisaraSpeech(): Promise<void> {\n  const sound = activeSpeech;\n  activeSpeech = null;\n  if (sound) {\n    await sound.stopAsync().catch(() => {});\n    await sound.unloadAsync().catch(() => {});\n  }\n}
