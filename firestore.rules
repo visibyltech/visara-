@@ -453,7 +453,7 @@ service cloud.firestore {
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && isValidId(data.workspaceId)
-        && data.provider in ['whatsapp_business', 'gmail', 'facebook_page', 'instagram_pro', 'google_places']
+        && data.provider in ['whatsapp_business', 'gmail', 'facebook_page', 'instagram_pro', 'google_places', 'expo_push']
         && isStr(data.accountLabel, 1, 120)
         && (!('externalIdentifier' in data) || isStr(data.externalIdentifier, 0, 160))
         && data.isEnabled is bool
@@ -473,3 +473,25 @@ service cloud.firestore {
     }
   }
 }
+
+
+    // Mobile push-device registrations. A signed-in owner may only manage their own devices.
+    match /pushDevices/{deviceId} {
+      allow get, list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && incoming().keys().hasOnly(['ownerId', 'expoPushToken', 'platform', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasAll(['ownerId', 'expoPushToken', 'platform', 'createdAt', 'updatedAt'])
+        && incoming().ownerId == request.auth.uid
+        && isStr(incoming().expoPushToken, 20, 256)
+        && incoming().platform in ['android', 'ios']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['expoPushToken', 'platform', 'updatedAt'])
+        && isStr(incoming().expoPushToken, 20, 256)
+        && incoming().platform in ['android', 'ios']
+        && incoming().updatedAt == request.time;
+      allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+    }
