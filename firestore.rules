@@ -10,8 +10,7 @@ service cloud.firestore {
 
     // Core Primitives
     function isSignedIn() {
-      return request.auth != null
-        && request.auth.token.email == 'visibyl.biz@gmail.com';
+      return request.auth != null;
     }
 
     function isValidId(id) {
