@@ -1,0 +1,82 @@
+import { GoogleGenAI, Type } from '@google/genai';
+
+const AGENTS = [
+  'Personal Assistant Agent',
+  'Sales and Lead Generation Agent',
+  'WhatsApp Communication Agent',
+  'Email Management Agent',
+  'Social Media Management Agent',
+  'Research Agent',
+  'Administrative Agent',
+  'Finance Operations Agent',
+] as const;
+
+const SYSTEM_PROMPT = `You are VISARA, a private executive AI assistant created by VISIBYL TECHNOLOGIES.
+Help the owner with business operations, lead discovery, email drafting, WhatsApp, social media, research, scheduling and finance administration.
+Be concise, practical and honest. Never claim an integration or external action succeeded unless it actually did.
+Never invent business listings, prices, account details or facts. Sending messages, publishing, payments and outreach always require explicit owner approval.
+Choose the most relevant specialist agent from the supplied list.`;
+
+export default async function handler(req: any, res: any) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ error: 'Method not allowed.' });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    return res.status(503).json({ error: 'Gemini is not configured on the production server. Check GEMINI_API_KEY in Vercel Production and redeploy.' });
+  }
+
+  const command = typeof req.body?.command === 'string' ? req.body.command.trim() : '';
+  if (!command) return res.status(400).json({ error: 'Please enter an instruction for VISARA.' });
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const history = Array.isArray(req.body?.history) ? req.body.history.slice(-6) : [];
+    const knowledge = Array.isArray(req.body?.knowledgeContext) ? req.body.knowledgeContext.slice(0, 12) : [];
+    const payments = Array.isArray(req.body?.paymentProfiles) ? req.body.paymentProfiles : [];
+    const context = [
+      knowledge.length ? 'KNOWLEDGE BASE:\\n' + knowledge.map((k: any) => `[${k.category || 'General'}] ${k.title || ''}: ${k.content || ''}`).join('\\n') : '',
+      payments.length ? 'VERIFIED PAYMENT PROFILES:\\n' + payments.map((p: any) => `${p.businessName} | ${p.bankName} | ${p.accountNumber} | ${p.accountName} | ${p.instructions}`).join('\\n') : '',
+      history.length ? 'RECENT CONVERSATION:\\n' + history.map((m: any) => `${String(m.role || '').toUpperCase()}: ${String(m.content || '')}`).join('\\n') : '',
+      req.body?.integrationsStatus ? 'INTEGRATION STATUS: ' + JSON.stringify(req.body.integrationsStatus) : '',
+    ].filter(Boolean).join('\\n\\n');
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `${context}\\n\\nOWNER INSTRUCTION: "${command}"`,
+      config: {
+        systemInstruction: SYSTEM_PROMPT + '\\nReturn a structured execution plan. Do not execute external actions.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            spokenReply: { type: Type.STRING },
+            agentName: { type: Type.STRING, enum: [...AGENTS] },
+            taskDescription: { type: Type.STRING },
+            actionType: { type: Type.STRING, enum: ['none','lead_discovery','draft_email','send_email','whatsapp_reply','social_post','schedule_followup','prepare_payment_instructions','research_summary','create_task'] },
+            requiresApproval: { type: Type.BOOLEAN },
+            actionSummary: { type: Type.STRING },
+            searchQuery: { type: Type.STRING },
+            targetRecipient: { type: Type.STRING },
+            draftSubject: { type: Type.STRING },
+            draftBody: { type: Type.STRING },
+            platform: { type: Type.STRING },
+            dueInHours: { type: Type.NUMBER },
+          },
+          required: ['spokenReply','agentName','taskDescription','actionType','requiresApproval','actionSummary'],
+        },
+      },
+    });
+
+    const raw = (response.text || '').trim();
+    if (!raw) throw new Error('Gemini returned an empty response. Please try again.');
+    const plan = JSON.parse(raw);
+    return res.status(200).json(plan);
+  } catch (error) {
+    console.error('VISARA orchestrate failed:', error);
+    const message = error instanceof Error ? error.message : 'VISARA could not process this instruction.';
+    return res.status(502).json({ error: message });
+  }
+}
