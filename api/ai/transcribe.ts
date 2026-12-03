@@ -4,34 +4,35 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: 'Method not allowed.' });
   }
   const audioBase64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64 : '';
-  const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.split(';')[0] : 'audio/webm';
+  const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.split(';')[0] : 'audio/wav';
   if (!audioBase64) return res.status(400).json({ error: 'No voice recording was received.' });
   if (audioBase64.length > 15000000) return res.status(413).json({ error: 'The recording is too large. Please record a shorter command.' });
-  if (!/^(audio\/(webm|mp4|mpeg|mp3|wav|ogg|flac|m4a|aac)|video\/webm)$/i.test(mimeType)) {
-    return res.status(400).json({ error: 'This recording format is not supported. Please try recording again.' });
-  }
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return res.status(503).json({ error: 'OpenAI voice recognition is not configured on the server.' });
+  if (!/^audio\/(wav|mp3|mpeg|ogg|flac|m4a|aac|webm)$/i.test(mimeType)) return res.status(400).json({ error: 'This recording format is not supported.' });
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: 'Gemini voice recognition is not configured. Add GEMINI_API_KEY from Google AI Studio.' });
   try {
-    const form = new FormData();
-    form.append('file', new Blob([Buffer.from(audioBase64, 'base64')], { type: mimeType }), 'visara-recording.' + (mimeType.includes('webm') ? 'webm' : mimeType.includes('mp4') ? 'm4a' : mimeType.includes('wav') ? 'wav' : 'audio'));
-    form.append('model', 'gpt-transcribe');
-    const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    const upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + apiKey },
-      body: form,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [
+          { text: 'Transcribe the spoken words in this audio accurately. Return only the transcription, without commentary. If no speech is audible, return an empty string.' },
+          { inline_data: { mime_type: mimeType, data: audioBase64 } },
+        ] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 1200 },
+      }),
       signal: AbortSignal.timeout(45000),
     });
-    const payload = await response.json() as any;
-    if (!response.ok) {
-      console.error('OpenAI transcription API error:', response.status, payload?.error);
-      return res.status(response.status >= 500 ? 502 : response.status).json({ error: payload?.error?.message || 'OpenAI could not transcribe this recording.' });
+    const payload = await upstream.json() as any;
+    if (!upstream.ok) {
+      console.error('VISARA Gemini transcription failed:', upstream.status, payload?.error?.status || 'unknown');
+      return res.status(upstream.status >= 500 ? 502 : upstream.status).json({ error: payload?.error?.message || 'Gemini could not transcribe this recording.' });
     }
-    const transcript = String(payload?.text || '').trim();
+    const transcript = (payload?.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || '').join('').trim();
     if (!transcript) return res.status(422).json({ error: 'No clear speech was detected. Please try again.' });
     return res.status(200).json({ transcript });
   } catch (error) {
-    console.error('VISARA OpenAI transcription failed:', error);
+    console.error('VISARA Gemini transcription error:', error);
     return res.status(502).json({ error: error instanceof Error ? error.message : 'Voice transcription failed.' });
   }
 }
