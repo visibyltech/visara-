@@ -43,7 +43,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   ];
 
   const connections = [
-    { name: 'OpenAI AI', ready: Boolean(integrations?.openai.connected) },
+    { name: 'Gemini AI', ready: Boolean(integrations?.gemini.connected) },
     { name: 'Gmail', ready: gmailConnected },
     { name: 'Google Places', ready: Boolean(integrations?.googlePlaces.connected) },
     { name: 'WhatsApp Cloud', ready: Boolean(integrations?.whatsappCloud.connected) },
