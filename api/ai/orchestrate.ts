@@ -27,7 +27,7 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: 'Method not allowed. Use POST.' });
   }
 
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return res.status(503).json({ error: 'VISARA OpenAI is not connected. Add OPENAI_API_KEY to Vercel Environment Variables and redeploy.' });
 
   const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -53,73 +53,59 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 45000);
-    let upstream: Response;
-    try {
-      upstream = await fetch('https://api.openai.com/v1/responses', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: process.env.OPENAI_MODEL || 'gpt-6-luna',
-          instructions: SYSTEM_PROMPT + `
-Return ONLY a valid JSON object with these fields:
-spokenReply (string), agentName (one of: ${AGENTS.join(', ')}), taskDescription (string),
-actionType (one of: none, lead_discovery, draft_email, send_email, whatsapp_reply, social_post, schedule_followup, prepare_payment_instructions, research_summary, create_task),
-requiresApproval (boolean), actionSummary (string), searchQuery (string), targetRecipient (string),
-draftSubject (string), draftBody (string), platform (string), dueInHours (number).
-For ordinary questions use actionType "none" and requiresApproval false. Require approval for all external communication, publishing, campaigns and payment dispatch. Never claim an integration action happened unless the app actually executed it. Include every field; use empty strings or 0 when not applicable.`,
-          input: [{ role: 'user', content }],
-          text: { format: { type: 'json_object' } },
-          max_output_tokens: 1200,
-        }),
-      });
-    } finally {
-      clearTimeout(timeout);
+    const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
+    const knowledge = Array.isArray(body.knowledgeContext) ? body.knowledgeContext.slice(0, 12) : [];
+    const payments = Array.isArray(body.paymentProfiles) ? body.paymentProfiles : [];
+    const context = [
+      knowledge.length ? 'KNOWLEDGE BASE:\\n' + knowledge.map((k: any) => '[' + (k.category || 'General') + '] ' + (k.title || '') + ': ' + (k.content || '')).join('\\n') : 'KNOWLEDGE BASE: No entries saved yet.',
+      payments.length ? 'VERIFIED PAYMENT PROFILES:\\n' + payments.map((p: any) => (p.businessName || '') + ' | Bank: ' + (p.bankName || '') + ' | Account: ' + (p.accountNumber || '') + ' (' + (p.accountName || '') + ') | Instructions: ' + (p.instructions || '')).join('\\n') : 'VERIFIED PAYMENT PROFILES: None configured. Never invent account numbers.',
+      'INTEGRATION STATUS: ' + JSON.stringify(body.integrationsStatus || {}),
+      history.length ? 'RECENT CONVERSATION:\\n' + history.map((m: any) => String(m.role || 'user').toUpperCase() + ': ' + String(m.content || '').slice(0, 4000)).join('\\n') : '',
+    ].filter(Boolean).join('\\n\\n');
+    const parts: any[] = [{ text: context + '\\n\\nOWNER MESSAGE: ' + command + '\\n\\nReturn only a JSON object with spokenReply, agentName, taskDescription, actionType, requiresApproval, actionSummary, searchQuery, targetRecipient, draftSubject, draftBody, platform, and dueInHours. Ordinary conversation must use actionType none and requiresApproval false. Require approval for external communications, publishing, campaigns and payment dispatch.' }];
+    if (typeof body.imageDataUrl === 'string') {
+      const match = body.imageDataUrl.match(/^data:(image\\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
+      if (match) parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
     }
-
+    const responseSchema = {
+      type: 'OBJECT',
+      properties: {
+        spokenReply: { type: 'STRING' }, agentName: { type: 'STRING', enum: [...AGENTS] },
+        taskDescription: { type: 'STRING' }, actionType: { type: 'STRING', enum: ['none','lead_discovery','draft_email','send_email','whatsapp_reply','social_post','schedule_followup','prepare_payment_instructions','research_summary','create_task'] },
+        requiresApproval: { type: 'BOOLEAN' }, actionSummary: { type: 'STRING' }, searchQuery: { type: 'STRING' },
+        targetRecipient: { type: 'STRING' }, draftSubject: { type: 'STRING' }, draftBody: { type: 'STRING' },
+        platform: { type: 'STRING' }, dueInHours: { type: 'NUMBER' },
+      },
+      required: ['spokenReply','agentName','taskDescription','actionType','requiresApproval','actionSummary'],
+    };
+    const upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [{ role: 'user', parts }],
+        generationConfig: { responseMimeType: 'application/json', responseSchema, temperature: 0.4, maxOutputTokens: 1400 },
+      }),
+      signal: AbortSignal.timeout(45000),
+    });
     const payload = await upstream.json() as any;
     if (!upstream.ok) {
-      console.error('VISARA OpenAI request failed:', upstream.status, payload?.error?.type || 'unknown');
-      return res.status(upstream.status >= 500 ? 502 : upstream.status).json({ error: payload?.error?.message || 'OpenAI could not process this message.' });
+      console.error('VISARA Gemini request failed:', upstream.status, payload?.error?.status || 'unknown');
+      return res.status(upstream.status >= 500 ? 502 : upstream.status).json({ error: payload?.error?.message || 'Gemini could not process this message.' });
     }
-    // The REST Responses API returns generated text inside output[].content[].
-    // output_text is an SDK convenience field and may not be present in raw REST JSON.
-    const outputText = Array.isArray(payload.output)
-      ? payload.output.flatMap((item: any) => Array.isArray(item.content) ? item.content : [])
-          .filter((part: any) => part.type === 'output_text' && typeof part.text === 'string')
-          .map((part: any) => part.text).join('')
-      : '';
-    const refusal = Array.isArray(payload.output)
-      ? payload.output.flatMap((item: any) => Array.isArray(item.content) ? item.content : [])
-          .find((part: any) => part.type === 'refusal')?.refusal
-      : undefined;
-    const raw = String(payload.output_text || outputText || '').trim();
-    if (!raw) {
-      console.error('VISARA OpenAI response contained no text:', JSON.stringify({
-        status: payload.status,
-        incomplete_details: payload.incomplete_details,
-        output_types: Array.isArray(payload.output) ? payload.output.map((item: any) => item.type) : [],
-        refusal: refusal || null,
-      }));
-      return res.status(502).json({ error: refusal || (payload.incomplete_details?.reason === 'max_output_tokens'
-        ? 'The AI response was cut short. Please try again.'
-        : 'OpenAI returned no readable text. Please try again.') });
-    }
+    const raw = (payload?.candidates?.[0]?.content?.parts || []).map((part: any) => part.text || '').join('').trim();
+    if (!raw) return res.status(502).json({ error: 'Gemini returned an empty response. Please try again.' });
     const plan = JSON.parse(raw);
-    if (!plan || typeof plan.spokenReply !== 'string' || !plan.spokenReply.trim()) {
-      return res.status(502).json({ error: 'VISARA could not prepare a reply. Please try again.' });
-    }
+    if (!plan || typeof plan.spokenReply !== 'string' || !plan.spokenReply.trim()) return res.status(502).json({ error: 'Gemini returned an incomplete reply. Please try again.' });
     if (!AGENTS.includes(plan.agentName)) plan.agentName = 'Personal Assistant Agent';
     const allowedActions = ['none','lead_discovery','draft_email','send_email','whatsapp_reply','social_post','schedule_followup','prepare_payment_instructions','research_summary','create_task'];
     if (!allowedActions.includes(plan.actionType)) plan.actionType = 'none';
     plan.requiresApproval = plan.requiresApproval === true;
     return res.status(200).json(plan);
   } catch (error) {
-    console.error('VISARA OpenAI orchestration failed:', errorText(error));
+    console.error('VISARA Gemini orchestration failed:', error);
     return res.status(error instanceof Error && error.name === 'AbortError' ? 504 : 502).json({
-      error: error instanceof Error && error.name === 'AbortError' ? 'OpenAI took too long to respond. Please try again.' : errorText(error),
+      error: error instanceof Error && error.name === 'AbortError' ? 'Gemini took too long to respond. Please try again.' : error instanceof Error ? error.message : 'Gemini could not process this request.',
     });
   }
 }
