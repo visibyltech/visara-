@@ -48,7 +48,7 @@ export default async function handler(req: any, res: any) {
   const content: Array<Record<string, string>> = [
     { type: 'input_text', text: context + '\\n\\nOWNER MESSAGE: ' + command },
   ];
-  if (typeof body.imageDataUrl === 'string' && /^data:image\\/(png|jpeg|jpg|webp|gif);base64,/.test(body.imageDataUrl)) {
+  if (typeof body.imageDataUrl === 'string' && body.imageDataUrl.startsWith('data:image/') && body.imageDataUrl.includes(';base64,')) {
     content.push({ type: 'input_image', image_url: body.imageDataUrl });
   }
 
