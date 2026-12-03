@@ -8,6 +8,7 @@ import { playVisaraTts, stopSpokenAudio, transcribeAudioBlob, OpenAILiveSessionC
 import { type AssistantMessageDoc, type TaskDoc } from '../../types/visara';
 
 interface AssistantScreenProps {
+  theme: 'light' | 'dark';
   chatSessions: Array<{ id: string; title: string }>;
   activeChatId: string;
   responseRatings: Record<string, 'positive' | 'negative'>;
@@ -65,7 +66,7 @@ function formatMessageTimestamp(value: unknown): string {
 }
 
 export const AssistantScreen: React.FC<AssistantScreenProps> = ({
-  messages, chatSessions, activeChatId, responseRatings, onNewChat, onSelectChat,
+  theme, messages, chatSessions, activeChatId, responseRatings, onNewChat, onSelectChat,
   isBusy, autoSpeak, onToggleAutoSpeak, onSendInstruction, onEditMessage,
   onDeleteMessage, onRateResponse, onRetryResponse,
 }) => {
@@ -221,7 +222,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-40 flex h-[100dvh] min-h-0 w-screen max-w-none overflow-hidden rounded-none border-0 bg-[#101827] pb-[env(safe-area-inset-bottom)] text-slate-100 shadow-none">
+    <div data-theme={theme} className="visara-chat fixed inset-0 z-40 flex h-[100dvh] min-h-0 w-screen max-w-none overflow-hidden rounded-none border-0 bg-[#101827] pb-[env(safe-area-inset-bottom)] text-slate-100 shadow-none">
       <aside className="hidden w-[260px] shrink-0 border-r border-slate-800 lg:block">{historyPanel}</aside>
       {showHistory && <div className="absolute inset-0 z-40 lg:hidden"><button aria-label="Close history overlay" onClick={() => setShowHistory(false)} className="absolute inset-0 bg-black/60" /><div className="relative h-full w-[min(300px,86%)] shadow-2xl">{historyPanel}</div></div>}
 
