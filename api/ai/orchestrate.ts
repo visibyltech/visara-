@@ -41,8 +41,13 @@ export default async function handler(req: any, res: any) {
   const prompt = SYSTEM_PROMPT + '\\n\\n' + context + '\\n\\nOWNER MESSAGE: ' + command;
   const parts: any[] = [{ text: prompt }];
   if (typeof body.imageDataUrl === 'string') {
-    const match = body.imageDataUrl.match(/^data:(image\\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
-    if (match) parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
+    const comma = body.imageDataUrl.indexOf(',');
+    const header = comma > 0 ? body.imageDataUrl.slice(0, comma) : '';
+    const mimeType = header.startsWith('data:') ? header.slice(5).split(';')[0] : '';
+    const imageBase64 = comma > 0 ? body.imageDataUrl.slice(comma + 1) : '';
+    if (mimeType.startsWith('image/') && imageBase64) {
+      parts.push({ inline_data: { mime_type: mimeType, data: imageBase64 } });
+    }
   }
 
   try {
