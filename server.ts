@@ -37,7 +37,7 @@ app.use(express.json({ limit: '15mb' }));
 
 // 1. Integration Status (safe boolean flags only)
 app.get('/api/integrations/status', (_req, res) => {
-  const openaiReady = Boolean(process.env.OPENAI_API_KEY);
+  const geminiReady = Boolean(process.env.GEMINI_API_KEY);
   const placesReady = Boolean(
     process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY
   );
@@ -50,9 +50,9 @@ app.get('/api/integrations/status', (_req, res) => {
   );
 
   res.json({
-    openai: {
-      connected: openaiReady,
-      label: openaiReady ? 'OpenAI API Connected' : 'OPENAI_API_KEY Required',
+    gemini: {
+      connected: geminiReady,
+      label: geminiReady ? 'Google Gemini API Connected' : 'GEMINI_API_KEY Required',
     },
     googlePlaces: {
       connected: placesReady,
