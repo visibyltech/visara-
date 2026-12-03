@@ -37,3 +37,57 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(37, 99, 235, 0.45);
 }
+
+/* VISARA chat follows the workspace-wide light/dark preference. */
+.visara-chat[data-theme="light"] {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+}
+.visara-chat[data-theme="light"] > aside,
+.visara-chat[data-theme="light"] > aside > div,
+.visara-chat[data-theme="light"] section,
+.visara-chat[data-theme="light"] section > header,
+.visara-chat[data-theme="light"] section > div:last-child {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #e2e8f0 !important;
+}
+.visara-chat[data-theme="light"] section > div:last-child form,
+.visara-chat[data-theme="light"] input,
+.visara-chat[data-theme="light"] textarea,
+.visara-chat[data-theme="light"] .bg-\[\#111b2c\],
+.visara-chat[data-theme="light"] .bg-\[\#0b1220\] {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+.visara-chat[data-theme="light"] .text-white,
+.visara-chat[data-theme="light"] .text-slate-100,
+.visara-chat[data-theme="light"] .text-slate-200,
+.visara-chat[data-theme="light"] .text-slate-300 {
+  color: #1e293b !important;
+}
+.visara-chat[data-theme="light"] .text-slate-400,
+.visara-chat[data-theme="light"] .text-slate-500,
+.visara-chat[data-theme="light"] .text-slate-600 {
+  color: #64748b !important;
+}
+.visara-chat[data-theme="light"] .border-slate-700,
+.visara-chat[data-theme="light"] .border-slate-800,
+.visara-chat[data-theme="light"] .border-slate-600 {
+  border-color: #e2e8f0 !important;
+}
+.visara-chat[data-theme="light"] .hover\:bg-white\/5:hover,
+.visara-chat[data-theme="light"] .hover\:bg-white\/10:hover {
+  background-color: #e2e8f0 !important;
+}
+.visara-chat[data-theme="light"] .bg-\[\#244b86\] {
+  background-color: #2457a6 !important;
+}
+.visara-chat[data-theme="light"] .text-sky-400,
+.visara-chat[data-theme="light"] .text-sky-300 {
+  color: #0284c7 !important;
+}
+.visara-chat[data-theme="light"] .placeholder\:text-slate-500::placeholder {
+  color: #64748b !important;
+}
