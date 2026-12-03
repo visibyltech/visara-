@@ -129,6 +129,25 @@ function VisaraAppShell() {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
 
+  // Keep Android/browser Back inside VISARA and restore the previous app section.
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const target = event.state?.visaraNav as NavSection | undefined;
+      const next = target && NAV_ITEMS.some((item) => item.id === target) ? target : 'home';
+      setActiveNav(next);
+      // Maintain an in-app history entry so a second Back press does not exit the app.
+      window.history.pushState({ visaraNav: next }, '', window.location.href);
+    };
+    window.history.replaceState({ ...(window.history.state || {}), visaraNav: activeNav }, '', window.location.href);
+    window.history.pushState({ visaraNav: activeNav }, '', window.location.href);
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    window.history.pushState({ visaraNav: activeNav }, '', window.location.href);
+  }, [activeNav]);
+
   // Fetch server integration flags
   useEffect(() => {
     fetch('/api/integrations/status')
@@ -763,6 +782,7 @@ function VisaraAppShell() {
           {activeNav === 'assistant' && (
             <AssistantScreen
               messages={visibleAssistantMessages}
+              theme={theme}
               chatSessions={chatSessions}
               activeChatId={activeChatId}
               responseRatings={responseRatings}
