@@ -84,8 +84,29 @@ For ordinary questions use actionType "none" and requiresApproval false. Require
       console.error('VISARA OpenAI request failed:', upstream.status, payload?.error?.type || 'unknown');
       return res.status(upstream.status >= 500 ? 502 : upstream.status).json({ error: payload?.error?.message || 'OpenAI could not process this message.' });
     }
-    const raw = String(payload.output_text || '').trim();
-    if (!raw) return res.status(502).json({ error: 'VISARA received an empty AI response. Please try again.' });
+    // The REST Responses API returns generated text inside output[].content[].
+    // output_text is an SDK convenience field and may not be present in raw REST JSON.
+    const outputText = Array.isArray(payload.output)
+      ? payload.output.flatMap((item: any) => Array.isArray(item.content) ? item.content : [])
+          .filter((part: any) => part.type === 'output_text' && typeof part.text === 'string')
+          .map((part: any) => part.text).join('')
+      : '';
+    const refusal = Array.isArray(payload.output)
+      ? payload.output.flatMap((item: any) => Array.isArray(item.content) ? item.content : [])
+          .find((part: any) => part.type === 'refusal')?.refusal
+      : undefined;
+    const raw = String(payload.output_text || outputText || '').trim();
+    if (!raw) {
+      console.error('VISARA OpenAI response contained no text:', JSON.stringify({
+        status: payload.status,
+        incomplete_details: payload.incomplete_details,
+        output_types: Array.isArray(payload.output) ? payload.output.map((item: any) => item.type) : [],
+        refusal: refusal || null,
+      }));
+      return res.status(502).json({ error: refusal || (payload.incomplete_details?.reason === 'max_output_tokens'
+        ? 'The AI response was cut short. Please try again.'
+        : 'OpenAI returned no readable text. Please try again.') });
+    }
     const plan = JSON.parse(raw);
     if (!plan || typeof plan.spokenReply !== 'string' || !plan.spokenReply.trim()) {
       return res.status(502).json({ error: 'VISARA could not prepare a reply. Please try again.' });
