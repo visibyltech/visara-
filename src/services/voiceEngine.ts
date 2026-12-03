@@ -1,5 +1,33 @@
-// VISARA voice playback uses the device's built-in speech engine (no paid API call).
+// VISARA uses the device's built-in speech engine so spoken replies do not incur API charges.
 let activeUtterance: SpeechSynthesisUtterance | null = null;
+
+function loadAvailableVoices(): Promise<SpeechSynthesisVoice[]> {
+  const synth = window.speechSynthesis;
+  const current = synth.getVoices();
+  if (current.length) return Promise.resolve(current);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      synth.removeEventListener('voiceschanged', finish);
+      resolve(synth.getVoices());
+    };
+    synth.addEventListener('voiceschanged', finish);
+    window.setTimeout(finish, 1200);
+  });
+}
+
+function chooseWarmFemaleVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
+  const english = voices.filter((voice) => /^en([_-]|$)/i.test(voice.lang));
+  const candidates = english.length ? english : voices;
+  const femaleNames = /female|woman|samantha|victoria|karen|moira|tessa|ava|aria|jenny|sara|zira|susan|emma|olivia|google uk english female|google us english/i;
+  const maleNames = /male|man|daniel|david|james|george|alex|fred|tom/i;
+  return candidates.find((voice) => femaleNames.test(voice.name) && !maleNames.test(voice.name))
+    || candidates.find((voice) => !maleNames.test(voice.name) && /google|natural|neural|premium|enhanced/i.test(voice.name))
+    || candidates.find((voice) => !maleNames.test(voice.name))
+    || candidates[0];
+}
 
 export function stopSpokenAudio() {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -13,13 +41,14 @@ export async function playVisaraTts(text: string): Promise<void> {
   }
   const cleanText = text.trim();
   if (!cleanText) throw new Error('There is no response text to speak.');
+  const voices = await loadAvailableVoices();
+  const utterance = new SpeechSynthesisUtterance(cleanText);
+  const preferred = chooseWarmFemaleVoice(voices);
+  if (preferred) utterance.voice = preferred;
+  utterance.lang = preferred?.lang || 'en-GB';
+  utterance.rate = 0.96;
+  utterance.pitch = 1.12;
   await new Promise<void>((resolve, reject) => {
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    const voices = window.speechSynthesis.getVoices();
-    const preferred = voices.find((voice) => /en-NG/i.test(voice.lang)) || voices.find((voice) => /en-GB|en-US/i.test(voice.lang));
-    if (preferred) utterance.voice = preferred;
-    utterance.rate = 1;
-    utterance.pitch = 1;
     utterance.onend = () => { if (activeUtterance === utterance) activeUtterance = null; resolve(); };
     utterance.onerror = () => { if (activeUtterance === utterance) activeUtterance = null; reject(new Error('Your phone could not play this response aloud.')); };
     activeUtterance = utterance;
