@@ -48,10 +48,10 @@ export const IntegrationsScreen: React.FC<IntegrationsScreenProps> = ({
 
   const services = [
     {
-      name: 'OpenAI API — Chat, Voice & Live',
-      connected: Boolean(integrations?.openai.connected),
-      detail: integrations?.openai.label || 'Checking server status...',
-      envVars: 'OPENAI_API_KEY (Server-side Secret)',
+      name: 'Google Gemini API — Chat & Voice',
+      connected: Boolean(integrations?.gemini.connected),
+      detail: integrations?.gemini.label || 'Checking server status...',
+      envVars: 'GEMINI_API_KEY (Google AI Studio free tier)',
     },
     {
       name: 'Firebase Auth & Cloud Firestore',
