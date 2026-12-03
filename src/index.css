@@ -91,3 +91,14 @@
 .visara-chat[data-theme="light"] .placeholder\:text-slate-500::placeholder {
   color: #64748b !important;
 }
+
+
+/* Keep the owner's message bubble high-contrast in light mode. */
+.visara-chat[data-theme="light"] .bg-\\[\\#244b86\\] {
+  background-color: #2563eb !important;
+  color: #ffffff !important;
+}
+.visara-chat[data-theme="light"] .bg-\\[\\#244b86\\] *,
+.visara-chat[data-theme="light"] .bg-\\[\\#244b86\\] p {
+  color: #ffffff !important;
+}
