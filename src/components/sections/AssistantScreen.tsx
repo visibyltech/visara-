@@ -222,16 +222,16 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
   );
 
   return (
-    <div data-theme={theme} className="visara-chat fixed inset-0 z-40 flex h-[100dvh] min-h-0 w-screen max-w-none overflow-hidden rounded-none border-0 bg-[#101827] pb-[env(safe-area-inset-bottom)] text-slate-100 shadow-none">
+    <div data-theme={theme} className={'visara-chat fixed inset-0 z-40 flex h-[100dvh] min-h-0 w-screen max-w-none overflow-hidden rounded-none border-0 pb-[env(safe-area-inset-bottom)] shadow-none ' + (theme === 'light' ? 'bg-white text-slate-900' : 'bg-[#101827] text-slate-100')}>
       <aside className="hidden w-[260px] shrink-0 border-r border-slate-800 lg:block">{historyPanel}</aside>
       {showHistory && <div className="absolute inset-0 z-40 lg:hidden"><button aria-label="Close history overlay" onClick={() => setShowHistory(false)} className="absolute inset-0 bg-black/60" /><div className="relative h-full w-[min(300px,86%)] shadow-2xl">{historyPanel}</div></div>}
 
-      <section className="flex min-w-0 flex-1 flex-col bg-[#111827]">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-800 px-3 sm:px-5">
+      <section className={'flex min-w-0 flex-1 flex-col ' + (theme === 'light' ? 'bg-white' : 'bg-[#111827]')}>
+        <header className={'flex h-14 shrink-0 items-center justify-between border-b px-3 sm:px-5 ' + (theme === 'light' ? 'border-slate-200 bg-white' : 'border-slate-800 bg-[#111827]')}>
           <div className="flex min-w-0 items-center gap-2">
             <button onClick={() => setShowHistory(true)} aria-label="Open chat history" className="rounded-lg p-2 text-slate-400 hover:bg-white/5 lg:hidden"><Menu className="h-5 w-5" /></button>
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-500/15 text-sky-400"><img src="/visara-logo.png" alt="VISARA" className="h-8 w-8 shrink-0 rounded-full object-cover" /></div>
-            <div className="min-w-0"><p className="truncate text-sm font-semibold text-white">VISARA</p><p className="text-[10px] text-slate-500">Your personal AI assistant</p></div>
+            <div className="min-w-0"><p className={'truncate text-sm font-semibold ' + (theme === 'light' ? 'text-slate-900' : 'text-white')}>VISARA</p><p className={'text-[10px] ' + (theme === 'light' ? 'text-slate-500' : 'text-slate-500')}>Your personal AI assistant</p></div>
           </div>
           <div className="flex items-center gap-1">
             <span className="hidden rounded-full border border-slate-700 px-2.5 py-1 text-[10px] text-slate-400 sm:inline-flex">{autoSpeak ? 'Voice replies on' : 'Voice replies off'}</span>
@@ -269,7 +269,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
                     ) : (
                       <>
                         {message.attachmentDataUrl && <img src={message.attachmentDataUrl} alt="Your attachment" className="mb-2 max-h-72 max-w-full rounded-xl object-contain" />}
-                        <div className={isOwner ? 'rounded-2xl rounded-br-md bg-[#244b86] px-4 py-3 text-sm leading-7 text-white' : 'whitespace-pre-wrap text-[15px] leading-7 text-slate-100'}>
+                        <div className={isOwner ? 'rounded-2xl rounded-br-md bg-blue-600 px-4 py-3 text-sm leading-7 text-white shadow-sm' : 'whitespace-pre-wrap text-[15px] leading-7 ' + (theme === 'light' ? 'text-slate-800' : 'text-slate-100')}>
                           <p className="whitespace-pre-wrap break-words">{message.content}</p>
                         </div>
                         <div className={'mt-2 flex flex-wrap items-center gap-3 ' + (isOwner ? 'justify-end' : 'justify-start')}>
@@ -302,18 +302,18 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
           </div>
         </div>
 
-        <div className="shrink-0 border-t border-slate-800 bg-[#111827] px-3 pb-3 pt-3 sm:px-6 sm:pb-4">
+        <div className={'shrink-0 border-t px-3 pb-3 pt-3 sm:px-6 sm:pb-4 ' + (theme === 'light' ? 'border-slate-200 bg-white' : 'border-slate-800 bg-[#111827]')}>
           <div className="mx-auto max-w-3xl">
             {selectedImage && <div className="mb-2 inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-[#0b1220] p-2"><img src={selectedImage.dataUrl} alt="Attachment preview" className="h-12 w-12 rounded-lg object-cover" /><span className="max-w-[160px] truncate text-xs text-slate-300">{selectedImage.name}</span><button type="button" onClick={() => setSelectedImage(null)} aria-label="Remove attachment" className="rounded-full p-1 text-slate-400 hover:bg-white/10"><X className="h-4 w-4" /></button></div>}
             {voiceError && <div role="status" className="mb-2 flex items-start justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"><span>{voiceError}</span><button onClick={() => setVoiceError(null)} aria-label="Dismiss message"><X className="h-4 w-4" /></button></div>}
-            <form onSubmit={handleSubmit} className="rounded-2xl border border-slate-600 bg-[#0b1220] p-2 shadow-lg focus-within:border-sky-500/70">
+            <form onSubmit={handleSubmit} className={'rounded-2xl border-2 p-2 shadow-lg focus-within:border-blue-500 ' + (theme === 'light' ? 'border-slate-300 bg-slate-50' : 'border-slate-600 bg-[#0b1220]')}>
               <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={async (event) => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; if (!file.type.startsWith('image/')) { setVoiceError('Please choose an image file.'); return; } setIsPreparingImage(true); setVoiceError(null); try { setSelectedImage({ dataUrl: await compressChatImage(file), name: file.name }); } catch (error) { setVoiceError(error instanceof Error ? error.message : 'Could not prepare this image.'); } finally { setIsPreparingImage(false); } }} />
-              <textarea ref={textAreaRef} rows={1} value={textInput} onChange={(event) => { setTextInput(event.target.value); const element = textAreaRef.current; if (element) { element.style.height = 'auto'; element.style.height = Math.min(element.scrollHeight, 180) + 'px'; } }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder="Message VISARA" className="max-h-44 min-h-[42px] w-full resize-none overflow-y-auto border-0 bg-transparent px-3 py-2 text-[15px] leading-6 text-white outline-none placeholder:text-slate-500 focus:ring-0" />
+              <textarea ref={textAreaRef} rows={1} value={textInput} onChange={(event) => { setTextInput(event.target.value); const element = textAreaRef.current; if (element) { element.style.height = 'auto'; element.style.height = Math.min(element.scrollHeight, 180) + 'px'; } }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder="Message VISARA" className={'max-h-44 min-h-[42px] w-full resize-none overflow-y-auto border-0 bg-transparent px-3 py-2 text-[15px] leading-6 outline-none focus:ring-0 ' + (theme === 'light' ? 'text-slate-950 placeholder:text-slate-500' : 'text-white placeholder:text-slate-400')} />
               <div className="flex items-center justify-between px-1 pt-1">
                 <div className="flex items-center gap-1">
-                  <button type="button" onClick={() => imageInputRef.current?.click()} disabled={isBusy || isPreparingImage} aria-label="Attach a photo" className="rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-white disabled:opacity-40"><Paperclip className="h-5 w-5" /></button>
-                  <button type="button" onClick={isRecording ? stopVoiceRecording : startVoiceRecording} disabled={isBusy || isPreparingImage} aria-label={isRecording ? 'Stop recording' : 'Record voice message'} className={'rounded-lg p-2 disabled:opacity-40 ' + (isRecording ? 'bg-rose-500/15 text-rose-400' : 'text-slate-400 hover:bg-white/5 hover:text-white')}>{isRecording ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}</button>
-                  <button type="button" onClick={liveConnected ? stopLiveVoice : startLiveVoice} disabled={isBusy || isPreparingImage || liveConnecting || isRecording} aria-label={liveConnected ? 'End live voice conversation' : 'Start live voice conversation'} title={liveConnected ? 'End live voice' : 'Talk live with VISARA'} className={'rounded-lg p-2 disabled:opacity-40 ' + (liveConnected ? 'bg-emerald-500/15 text-emerald-400' : 'text-slate-400 hover:bg-white/5 hover:text-white')}>{liveConnected ? <PhoneOff className="h-5 w-5" /> : <Headphones className="h-5 w-5" />}</button>
+                  <button type="button" onClick={() => imageInputRef.current?.click()} disabled={isBusy || isPreparingImage} aria-label="Attach a photo" className={'rounded-lg p-2 disabled:opacity-40 ' + (theme === 'light' ? 'text-slate-600 hover:bg-slate-200 hover:text-slate-950' : 'text-slate-400 hover:bg-white/5 hover:text-white')}><Paperclip className="h-5 w-5" /></button>
+                  <button type="button" onClick={isRecording ? stopVoiceRecording : startVoiceRecording} disabled={isBusy || isPreparingImage} aria-label={isRecording ? 'Stop recording' : 'Record voice message'} className={'rounded-lg p-2 disabled:opacity-40 ' + (isRecording ? 'bg-rose-500/15 text-rose-500' : theme === 'light' ? 'text-slate-700 hover:bg-slate-200 hover:text-slate-950' : 'text-slate-400 hover:bg-white/5 hover:text-white')}>{isRecording ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}</button>
+                  <button type="button" onClick={liveConnected ? stopLiveVoice : startLiveVoice} disabled={isBusy || isPreparingImage || liveConnecting || isRecording} aria-label={liveConnected ? 'End live voice conversation' : 'Start live voice conversation'} title={liveConnected ? 'End live voice' : 'Talk live with VISARA'} className={'rounded-lg p-2 disabled:opacity-40 ' + (liveConnected ? 'bg-emerald-500/15 text-emerald-600' : theme === 'light' ? 'text-slate-700 hover:bg-slate-200 hover:text-slate-950' : 'text-slate-400 hover:bg-white/5 hover:text-white')}>{liveConnected ? <PhoneOff className="h-5 w-5" /> : <Headphones className="h-5 w-5" />}</button>
                 </div>
                 <div className="flex items-center gap-2"><span className="hidden text-[10px] text-slate-600 sm:inline">Enter to send · Shift + Enter for a new line</span><button type="submit" disabled={isBusy || isPreparingImage || (!textInput.trim() && !selectedImage)} aria-label="Send message" className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-600 text-white transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-4 w-4" /></button></div>
               </div>
@@ -321,7 +321,7 @@ export const AssistantScreen: React.FC<AssistantScreenProps> = ({
             {liveConnecting && <p className="px-2 pt-2 text-xs text-sky-300">Connecting to OpenAI live voice…</p>}
             {liveConnected && <div className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"><span className="min-w-0 truncate">Live with VISARA · {liveCaption || 'Speak naturally. VISARA is listening.'}</span><button type="button" onClick={stopLiveVoice} className="shrink-0 font-semibold">End</button></div>}
             {(recordingStatus || isPreparingImage) && <p className="px-2 pt-2 text-xs text-slate-500">{recordingStatus || 'Preparing image…'}</p>}
-            <p className="pt-2 text-center text-[10px] text-slate-600">VISARA can make mistakes. Check important information before acting on it.</p>
+            <p className={'pt-2 text-center text-[10px] ' + (theme === 'light' ? 'text-slate-500' : 'text-slate-600')}>VISARA can make mistakes. Check important information before acting on it.</p>
           </div>
         </div>
       </section>
