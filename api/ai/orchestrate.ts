@@ -13,7 +13,7 @@ export default async function handler(req: any, res: any) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
   if (req.method === 'GET') {
-    return res.status(200).json({ ok: true, provider: 'gemini', model: 'gemini-2.5-flash' });
+    return res.status(200).json({ ok: true, provider: 'gemini', model: 'gemini-3.5-flash-lite' });
   }
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'GET, POST');
@@ -51,7 +51,7 @@ export default async function handler(req: any, res: any) {
   }
 
   try {
-    const upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+    const upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
