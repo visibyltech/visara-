@@ -241,7 +241,7 @@ export interface IntegrationAccountDoc {
 }
 
 export interface ServerIntegrationStatus {
-  openai: { connected: boolean; label: string };
+  gemini: { connected: boolean; label: string };
   googlePlaces: { connected: boolean; label: string };
   whatsappCloud: { connected: boolean; label: string };
   metaGraph: { connected: boolean; label: string };
