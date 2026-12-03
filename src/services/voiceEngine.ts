@@ -1,36 +1,30 @@
-// VISARA Dual-Mode Voice Engine
-let activeAudioEl: HTMLAudioElement | null = null;
+// VISARA voice playback uses the device's built-in speech engine (no paid API call).
+let activeUtterance: SpeechSynthesisUtterance | null = null;
 
 export function stopSpokenAudio() {
-  if (activeAudioEl) {
-    activeAudioEl.pause();
-    activeAudioEl.currentTime = 0;
-    activeAudioEl = null;
-  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  activeUtterance = null;
 }
 
 export async function playVisaraTts(text: string): Promise<void> {
   stopSpokenAudio();
-  const res = await fetch('/api/ai/tts', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
-  });
-  const raw = await res.text();
-  let data: { audioBase64?: string; error?: string };
-  try { data = JSON.parse(raw) as { audioBase64?: string; error?: string }; }
-  catch { throw new Error(`Voice service returned an invalid response (HTTP ${res.status}). Please try again shortly.`); }
-  if (!res.ok || !data.audioBase64) throw new Error(data.error || 'VISARA could not prepare voice playback.');
-  const audio = new Audio(`data:audio/wav;base64,${data.audioBase64}`);
-  activeAudioEl = audio;
-  audio.onended = () => { if (activeAudioEl === audio) activeAudioEl = null; };
-  audio.onerror = () => { if (activeAudioEl === audio) activeAudioEl = null; };
-  try {
-    await audio.play();
-  } catch (error) {
-    activeAudioEl = null;
-    throw new Error(error instanceof Error ? error.message : 'Your browser blocked audio playback. Tap Replay Voice again.');
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    throw new Error('Speech playback is not supported on this device.');
   }
+  const cleanText = text.trim();
+  if (!cleanText) throw new Error('There is no response text to speak.');
+  await new Promise<void>((resolve, reject) => {
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    const voices = window.speechSynthesis.getVoices();
+    const preferred = voices.find((voice) => /en-NG/i.test(voice.lang)) || voices.find((voice) => /en-GB|en-US/i.test(voice.lang));
+    if (preferred) utterance.voice = preferred;
+    utterance.rate = 1;
+    utterance.pitch = 1;
+    utterance.onend = () => { if (activeUtterance === utterance) activeUtterance = null; resolve(); };
+    utterance.onerror = () => { if (activeUtterance === utterance) activeUtterance = null; reject(new Error('Your phone could not play this response aloud.')); };
+    activeUtterance = utterance;
+    window.speechSynthesis.speak(utterance);
+  });
 }
 
 function encodeWav16kMono(samples:Float32Array,sourceRate:number):Blob{const rate=16000,ratio=sourceRate/rate,length=Math.max(1,Math.floor(samples.length/ratio)),buffer=new ArrayBuffer(44+length*2),v=new DataView(buffer);const w=(o:number,t:string)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));};w(0,'RIFF');v.setUint32(4,36+length*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,length*2,true);for(let i=0;i<length;i++){const p=i*ratio,l=Math.floor(p),r=Math.min(l+1,samples.length-1),f=p-l,x=Math.max(-1,Math.min(1,samples[l]*(1-f)+samples[r]*f));v.setInt16(44+i*2,x<0?x*32768:x*32767,true);}return new Blob([buffer],{type:'audio/wav'});}
