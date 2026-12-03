@@ -1,58 +1,54 @@
-// VISARA uses the device's built-in speech engine so spoken replies do not incur API charges.
-let activeUtterance: SpeechSynthesisUtterance | null = null;
-
-function loadAvailableVoices(): Promise<SpeechSynthesisVoice[]> {
-  const synth = window.speechSynthesis;
-  const current = synth.getVoices();
-  if (current.length) return Promise.resolve(current);
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      synth.removeEventListener('voiceschanged', finish);
-      resolve(synth.getVoices());
-    };
-    synth.addEventListener('voiceschanged', finish);
-    window.setTimeout(finish, 1200);
-  });
-}
-
-function chooseWarmFemaleVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
-  const english = voices.filter((voice) => /^en([_-]|$)/i.test(voice.lang));
-  const candidates = english.length ? english : voices;
-  const femaleNames = /female|woman|samantha|victoria|karen|moira|tessa|ava|aria|jenny|sara|zira|susan|emma|olivia|google uk english female|google us english/i;
-  const maleNames = /male|man|daniel|david|james|george|alex|fred|tom/i;
-  return candidates.find((voice) => femaleNames.test(voice.name) && !maleNames.test(voice.name))
-    || candidates.find((voice) => !maleNames.test(voice.name) && /google|natural|neural|premium|enhanced/i.test(voice.name))
-    || candidates.find((voice) => !maleNames.test(voice.name))
-    || candidates[0];
-}
+// VISARA's original natural female voice: Gemini TTS with the Kore voice.
+let activeSpeechAudio: HTMLAudioElement | null = null;
+let activeSpeechUrl: string | null = null;
 
 export function stopSpokenAudio() {
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
-  activeUtterance = null;
+  if (activeSpeechAudio) {
+    activeSpeechAudio.pause();
+    activeSpeechAudio.currentTime = 0;
+    activeSpeechAudio.src = '';
+    activeSpeechAudio = null;
+  }
+  if (activeSpeechUrl) {
+    URL.revokeObjectURL(activeSpeechUrl);
+    activeSpeechUrl = null;
+  }
 }
 
 export async function playVisaraTts(text: string): Promise<void> {
   stopSpokenAudio();
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    throw new Error('Speech playback is not supported on this device.');
-  }
   const cleanText = text.trim();
   if (!cleanText) throw new Error('There is no response text to speak.');
-  const voices = await loadAvailableVoices();
-  const utterance = new SpeechSynthesisUtterance(cleanText);
-  const preferred = chooseWarmFemaleVoice(voices);
-  if (preferred) utterance.voice = preferred;
-  utterance.lang = preferred?.lang || 'en-GB';
-  utterance.rate = 0.96;
-  utterance.pitch = 1.12;
+  const response = await fetch('/api/ai/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: cleanText }),
+  });
+  const data = await response.json() as { audioBase64?: string; error?: string };
+  if (!response.ok || !data.audioBase64) {
+    throw new Error(data.error || 'VISARA could not generate the spoken reply.');
+  }
+  const binary = atob(data.audioBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const blob = new Blob([bytes], { type: 'audio/wav' });
+  activeSpeechUrl = URL.createObjectURL(blob);
+  const audio = new Audio(activeSpeechUrl);
+  activeSpeechAudio = audio;
   await new Promise<void>((resolve, reject) => {
-    utterance.onend = () => { if (activeUtterance === utterance) activeUtterance = null; resolve(); };
-    utterance.onerror = () => { if (activeUtterance === utterance) activeUtterance = null; reject(new Error('Your phone could not play this response aloud.')); };
-    activeUtterance = utterance;
-    window.speechSynthesis.speak(utterance);
+    audio.onended = () => {
+      if (activeSpeechAudio === audio) activeSpeechAudio = null;
+      if (activeSpeechUrl) URL.revokeObjectURL(activeSpeechUrl);
+      activeSpeechUrl = null;
+      resolve();
+    };
+    audio.onerror = () => {
+      if (activeSpeechAudio === audio) activeSpeechAudio = null;
+      if (activeSpeechUrl) URL.revokeObjectURL(activeSpeechUrl);
+      activeSpeechUrl = null;
+      reject(new Error('VISARA could not play the generated voice audio.'));
+    };
+    audio.play().catch(() => reject(new Error('Tap the speaker again to allow audio playback.')));
   });
 }
 
